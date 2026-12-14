@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Rule-based stock screener and risk-sized budget allocator."""
+"""Rule-based stock and ETF screener."""
 
 from __future__ import annotations
 
-import argparse
 import csv
 import json
 import math
@@ -22,47 +21,6 @@ PORTFOLIO_PATH = ROOT / "portfolio.csv"
 RESULTS_DIR = ROOT / "results"
 README_PATH = RESULTS_DIR / "README.md"
 CSV_PATH = RESULTS_DIR / "daily_scores.csv"
-SLEEVES = (
-    ("A", "Accessible Growth", 0.40),
-    ("B", "Core & Sector ETFs", 0.30),
-    ("C", "Mid/Large-Cap Leaders", 0.30),
-)
-
-
-def parse_args(config: dict[str, Any]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("budget_arg", nargs="?", type=float)
-    parser.add_argument(
-        "risk_style_arg",
-        nargs="?",
-        choices=tuple(config["risk_profiles"]),
-    )
-    parser.add_argument("--budget", dest="budget_option", type=float)
-    parser.add_argument(
-        "--risk-style",
-        dest="risk_style_option",
-        choices=tuple(config["risk_profiles"]),
-    )
-    parsed = parser.parse_args()
-    args = argparse.Namespace(
-        budget=(
-            parsed.budget_option
-            if parsed.budget_option is not None
-            else parsed.budget_arg
-            if parsed.budget_arg is not None
-            else config["budget"]
-        ),
-        risk_style=(
-            parsed.risk_style_option
-            or parsed.risk_style_arg
-            or config["risk_style"]
-        ),
-    )
-    if not math.isfinite(args.budget) or args.budget <= 0:
-        parser.error("--budget must be a positive finite number")
-    return args
-
-
 def load_price_data(tickers: list[str]) -> dict[str, pd.DataFrame]:
     try:
         downloaded = yf.download(
@@ -170,6 +128,127 @@ def stop_for(frame: pd.DataFrame, close: pd.Series, price: float, profile: dict[
     return max(0.01, price - atr * profile["stop_loss_atr_mult"]), ""
 
 
+def improving_quarterly_earnings(symbol: str) -> tuple[bool | None, str]:
+    try:
+        income = yf.Ticker(symbol).quarterly_income_stmt
+        if income is None or income.empty or "Net Income" not in income.index:
+            return None, "quarterly net-income history unavailable"
+        values = income.loc["Net Income"].sort_index(ascending=False).dropna()
+        if len(values) < 3:
+            return None, "fewer than three quarterly net-income observations"
+        latest, previous, older = (number(value) for value in values.iloc[:3])
+        if latest is None or previous is None or older is None or previous == 0 or older == 0:
+            return None, "quarterly earnings growth cannot be compared"
+        latest_growth = (latest - previous) / abs(previous)
+        previous_growth = (previous - older) / abs(older)
+        return latest_growth > previous_growth, (
+            f"quarterly net-income growth {latest_growth:+.1%} versus {previous_growth:+.1%} in the preceding quarter"
+        )
+    except Exception as exc:
+        return None, f"quarterly net-income history unavailable ({exc})"
+
+
+def score_turnaround(
+    symbol: str, frame: pd.DataFrame, close: pd.Series, profile: dict[str, Any]
+) -> dict[str, Any]:
+    price = float(close.iloc[-1])
+    sma50 = number(close.rolling(50, min_periods=50).mean().iloc[-1])
+    sma200 = number(close.rolling(200, min_periods=200).mean().iloc[-1])
+    rsi = calc_rsi(close)
+    trend = 0
+    reasons = []
+    if sma50 is None:
+        reasons.append("50-day average unavailable")
+    elif price >= sma50:
+        trend += 12
+        reasons.append("price is holding above its 50-day average (+12)")
+    else:
+        reasons.append("price is below its 50-day average (+0)")
+    if sma200 is None:
+        reasons.append("200-day average unavailable")
+    elif price >= sma200 or (sma50 is not None and sma50 > sma200):
+        trend += 10
+        reasons.append("price is above the 200-day average or the 50-day average exceeds it (+10)")
+    else:
+        reasons.append("long-term trend is weak (+0)")
+    if len(close) >= 64 and close.iloc[-22] > 0 and close.iloc[-64] > 0:
+        one = price / float(close.iloc[-22]) - 1
+        three = price / float(close.iloc[-64]) - 1
+        points = 10 if one >= 0.05 and three >= 0.10 else 0
+        trend += points
+        reasons.append(f"1-month and 3-month returns are {one:+.1%} and {three:+.1%} (+{points})")
+    else:
+        reasons.append("1-month/3-month momentum unavailable")
+    volume = get_column(frame, "Volume")
+    if volume is not None and len(volume) >= 21:
+        prior_volume = volume.iloc[-21:-1]
+        prior = number(prior_volume.mean()) if prior_volume.notna().all() else None
+        latest = number(volume.iloc[-1])
+        if prior is not None and prior > 0 and latest is not None and latest >= 0:
+            ratio = latest / prior
+            points = 8 if ratio >= 1.25 else 0
+            trend += points
+            reasons.append(f"latest volume is {ratio:.2f}x the previous 20-day average (+{points})")
+        else:
+            reasons.append("volume comparison unavailable")
+    else:
+        reasons.append("volume comparison unavailable")
+    if rsi is None:
+        reasons.append("RSI unavailable")
+    elif 45 <= rsi <= 70:
+        trend += 5
+        reasons.append(f"RSI {rsi:.1f} is healthy (+5)")
+    elif rsi > 78:
+        trend = max(0, trend - 5)
+        reasons.append(f"RSI {rsi:.1f} is overextended (up to -5)")
+    else:
+        reasons.append(f"RSI {rsi:.1f} is outside the healthy range (+0)")
+
+    info, warning = fundamentals_for(symbol)
+    if warning:
+        reasons.append(warning)
+    revenue = number(info.get("revenueGrowth"))
+    revenue_points = 18 if revenue is not None and revenue > .20 else 12 if revenue is not None and revenue > .10 else 6 if revenue is not None and revenue > 0 else 0
+    growth = revenue_points
+    reasons.append(f"{describe_growth('revenue', revenue)} (+{revenue_points})")
+    earnings = number(info.get("earningsQuarterlyGrowth"))
+    if earnings is not None and earnings > 0:
+        growth += 10
+        reasons.append(f"year-over-year quarterly earnings growth is {earnings:+.1%} (+10)")
+    else:
+        improving, detail = improving_quarterly_earnings(symbol)
+        if improving:
+            growth += 10
+        reasons.append(f"{detail} ({'+10' if improving else '+0'})")
+        if earnings is not None:
+            reasons.append(f"year-over-year quarterly earnings growth is {earnings:+.1%}")
+    fcf = number(info.get("freeCashflow"))
+    margin = number(info.get("grossMargins"))
+    if (fcf is not None and fcf > 0) or (margin is not None and margin > .40):
+        growth += 7
+        reasons.append(f"free cash flow {'is positive' if fcf is not None and fcf > 0 else 'is not positive or unavailable'}; gross margin {f'{margin:.1%}' if margin is not None else 'unavailable'} (+7)")
+    else:
+        reasons.append("positive free cash flow or gross margin above 40% not observed (+0)")
+    atr = calc_atr(frame, close)
+    atr_pct = atr / price * 100 if atr is not None and atr > 0 else None
+    risk_points = 0 if atr_pct is None else 20 if atr_pct <= 2 else 14 if atr_pct <= 5 else 7
+    reasons.append(f"ATR is {atr_pct:.1f}% of price (+{risk_points})" if atr_pct is not None else "ATR unavailable (+0)")
+    stop, stop_note = stop_for(frame, close, price, profile)
+    if stop_note:
+        reasons.append(stop_note)
+    return {
+        "ticker": symbol, "asset_type": "Stock",
+        "name": info.get("shortName") or symbol,
+        "sector_category": info.get("sector") or "Unknown",
+        "score": trend + growth + risk_points, "trend_score": trend,
+        "fundamentals_score": growth, "risk_valuation_score": risk_points,
+        "price": price, "tier": "Tier 1: Accessible ($5-$50)",
+        "rsi": rsi, "sma50_distance_pct": (price / sma50 - 1) * 100 if sma50 else None,
+        "stop_loss": stop, "notes": stop_note,
+        "rationale": "; ".join(reasons) + ".",
+    }
+
+
 def score_stock(
     symbol: str,
     frame: pd.DataFrame | None,
@@ -231,6 +310,8 @@ def score_stock(
     price = float(close.iloc[-1])
     if not math.isfinite(price) or price <= 0:
         return score_stock(symbol, None, profile)
+    if 5 <= price <= 50:
+        return score_turnaround(symbol, frame, close, profile)
     sma20 = number(close.rolling(20, min_periods=20).mean().iloc[-1])
     sma50 = number(close.rolling(50, min_periods=50).mean().iloc[-1])
     sma200 = number(close.rolling(200, min_periods=200).mean().iloc[-1])
@@ -290,7 +371,7 @@ def score_stock(
     else:
         tier = "Tier 3: High-Price ($200+)"
     if price < 5:
-        notes.append("Below the requested $5 minimum price; not eligible for allocation.")
+        notes.append("Below the requested $5 minimum screening price.")
 
     stop_loss, stop_note = stop_for(frame, close, price, profile)
     if stop_note:
@@ -440,52 +521,44 @@ def score_etf(
     }
 
 
-def allocate(
-    rows: list[dict[str, Any]], budget: float, profile: dict[str, Any]
-) -> list[dict[str, Any]]:
-    for row in rows:
-        row.update(shares=0.0, allocation_dollars=0.0, sleeve="")
-    candidates: dict[str, list[dict[str, Any]]] = {key: [] for key, _, _ in SLEEVES}
-    for row in rows:
-        price = row.get("price")
-        stop = row.get("stop_loss")
-        if price is None or stop is None or price <= 0 or price <= stop:
-            continue
-        if row.get("asset_type") == "ETF":
-            key = "B" if row["score"] >= 65 else None
-        elif 5 <= price <= 50 and row["score"] >= 60 and row["recommendation"] in ("BUY", "WATCH / HOLD"):
-            key = "A"
-        elif price > 50 and row["recommendation"] == "BUY":
-            key = "C"
+def add_trade_context(row: dict[str, Any], frame: pd.DataFrame | None) -> None:
+    price = row.get("price")
+    row["risk_level"] = "Unknown"
+    row["target_price"] = None
+    row["decision"] = "AVOID"
+    if price is None or frame is None:
+        row["score"] = None
+        return
+    close = get_column(frame, "Close")
+    if close is None or close.dropna().empty:
+        return
+    close = close.dropna()
+    atr = calc_atr(frame, close)
+    if atr is not None and atr > 0:
+        atr_pct = atr / price * 100
+        row["risk_level"] = "Moderate" if atr_pct <= 2 else "High" if atr_pct <= 5 else "Aggressive"
+        sma50 = number(close.rolling(50, min_periods=50).mean().iloc[-1])
+        if sma50 is not None:
+            upside = min(40.0, 25.0 + 2 * atr_pct + (5 if price > sma50 else 0))
+            row["target_price"] = price * (1 + upside / 100)
+            row["rationale"] += f" Illustrative 3–6 month target is {upside:.1f}% above entry, based on ATR and 50-day trend."
         else:
-            key = None
-        if key:
-            candidates[key].append(row)
-    for candidates_in_sleeve in candidates.values():
-        candidates_in_sleeve.sort(key=lambda row: (-row["score"], row["ticker"]))
-
-    selected: dict[str, list[dict[str, Any]]] = {key: [] for key, _, _ in SLEEVES}
-    slots = profile["max_positions"]
-    for position in range(2):
-        for key, _, _ in SLEEVES:
-            if slots and len(candidates[key]) > position:
-                selected[key].append(candidates[key][position])
-                slots -= 1
-    allocations = []
-    for key, _, fraction in SLEEVES:
-        picks = selected[key]
-        if not picks:
-            continue
-        slot_budget = budget * fraction / len(picks)
-        for row in picks:
-            stop_distance = row["price"] - row["stop_loss"]
-            risk_shares = budget * profile["risk_per_trade_pct"] / stop_distance
-            shares = min(risk_shares, slot_budget / row["price"])
-            row["shares"] = math.floor(shares * 10_000) / 10_000
-            row["allocation_dollars"] = math.floor(row["shares"] * row["price"] * 100) / 100
-            row["sleeve"] = key
-            allocations.append(row)
-    return allocations
+            row["rationale"] += " Target unavailable without a 50-day average."
+    else:
+        row["rationale"] += " Risk and target unavailable without ATR."
+    score = row["score"]
+    row["decision"] = "TOP BUY" if score >= 85 else "BUY" if score >= 70 else "WATCH" if score >= 50 else "AVOID"
+    if row.get("asset_type") == "Stock" and price < 5:
+        row["decision"] = "AVOID"
+        row["rationale"] += " Below the $5 screening floor; decision is AVOID."
+    if (row.get("rsi") is not None and row["rsi"] > 78) or (
+        row.get("asset_type") == "Stock"
+        and row.get("sma50_distance_pct") is not None
+        and row["sma50_distance_pct"] > 18
+    ):
+        if row["decision"] in ("TOP BUY", "BUY"):
+            row["decision"] = "WATCH"
+            row["rationale"] += " Overextended entry: decision capped at WATCH."
 
 
 def portfolio_alerts(
@@ -542,13 +615,22 @@ def format_price(value: Any) -> str:
     return f"${value:,.2f}" if value is not None else "N/A"
 
 
+def report_row(row: dict[str, Any]) -> str:
+    def safe(value: Any) -> str:
+        return str(value).replace("|", "\\|").replace("\n", " ")
+
+    return (
+        f"| {safe(row['ticker'])} | {safe(row.get('name') or row['ticker'])} | "
+        f"{safe(row.get('sector_category') or 'Unknown')} | "
+        f"{row['score'] if row['score'] is not None else 'N/A'} | {row['decision']} | "
+        f"{row['risk_level']} | {format_price(row['price'])} | {format_price(row.get('stop_loss'))} | "
+        f"{format_price(row['target_price'])} | {safe(row.get('rationale') or row['notes'])} |"
+    )
+
+
 def render_readme(
     rows: list[dict[str, Any]],
-    allocations: list[dict[str, Any]],
     alerts: list[dict[str, Any]],
-    budget: float,
-    risk_style: str,
-    profile: dict[str, Any],
 ) -> str:
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     lines = [
@@ -556,13 +638,7 @@ def render_readme(
         "",
         f"Generated: {now}",
         "",
-        f"Budget: ${budget:,.2f} | Risk style: {risk_style} | Buy score threshold: {profile['min_score_buy']}",
-        "",
-        "> Rule-based screening output for research, not personalized financial advice. Quotes and fundamentals may be delayed or incomplete; verify independently before making investment decisions.",
-        "",
-        "## 1. Budget Allocation by Sleeve",
-        "",
-        "Sleeve budgets are ceilings, not guaranteed investments. The profile's maximum positions and risk per trade apply across all sleeves; unused funds remain cash. Fractional shares require broker support. A WATCH / HOLD stock in Sleeve A is a research candidate, not a BUY signal.",
+        "> Rule-based screening for research, not personalized financial advice. Prices may be delayed; stops and targets are estimates, not guarantees. Verify data independently.",
         "",
     ]
     if not any(row.get("price") is not None for row in rows):
@@ -570,69 +646,39 @@ def render_readme(
             "> **Market data unavailable:** no symbols could be priced. The scores and signals below do not represent a completed market scan.",
             "",
         ])
-    for key, name, fraction in SLEEVES:
-        picks = [row for row in allocations if row["sleeve"] == key]
-        lines.extend([
-            f"### Sleeve {key} — {name} ({fraction:.0%}; up to ${budget * fraction:,.2f})",
-            "",
-        ])
-        if not picks:
-            lines.extend(["No qualifying candidate or available position slot; this sleeve remains in cash.", ""])
-            continue
-        lines.extend([
-            "| Ticker | Signal | Score | Price | Stop | Shares (fractional) | Dollars |",
-            "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
-        ])
-        for row in picks:
-            lines.append(
-                f"| {row['ticker']} | {row['recommendation']} | {row['score']} | {format_price(row['price'])} | "
-                f"{format_price(row['stop_loss'])} | {row['shares']:.4f} | "
-                f"${row['allocation_dollars']:,.2f} |"
-            )
-        lines.extend(["", f"Sleeve allocated: ${sum(row['allocation_dollars'] for row in picks):,.2f}.", ""])
-    total = sum(row["allocation_dollars"] for row in allocations)
-    lines.extend([f"Total allocated: **${total:,.2f}** of ${budget:,.2f}; remaining cash: ${budget - total:,.2f}.",
-                  "", "## 2. Active Portfolio HOLD / SELL Check", ""])
-    if alerts:
-        lines.extend(["| Ticker | Alert | Details |", "| --- | --- | --- |"])
-        lines.extend(
-            f"| {alert['ticker']} | {alert['status']} | {alert['details']} |"
-            for alert in alerts
-        )
-    else:
-        lines.append("No holdings found in `portfolio.csv`.")
-
     sections = [
-        ("3. Top Tier 1 ($5–$50) Picks with Rationales",
+        ("Section 1: Low-Price High-Growth ($5 – $50 / share) — 3–6 Month Breakout & Turnaround Candidates",
          [row for row in rows if row.get("asset_type", "Stock") == "Stock" and row.get("price") is not None and 5 <= row["price"] <= 50]),
-        ("4. Top ETF Picks with Rationales",
-         [row for row in rows if row.get("asset_type") == "ETF" and row.get("price") is not None]),
-        ("5. Tier 2 & Tier 3 Leaders with Rationales",
-         [row for row in rows if row.get("asset_type", "Stock") == "Stock" and row.get("price") is not None and row["price"] > 50]),
+        ("Section 2: Mid-Level Leaders ($50 – $200 / share)",
+         [row for row in rows if row.get("asset_type", "Stock") == "Stock" and row.get("price") is not None and 50 < row["price"] <= 200]),
+        ("Section 3: High-Dollar Giants ($200+ / share)",
+         [row for row in rows if row.get("asset_type", "Stock") == "Stock" and row.get("price") is not None and row["price"] > 200]),
+        ("Section 4: Core, Sector & Precious Metals ETFs",
+         [row for row in rows if row.get("asset_type") == "ETF"]),
     ]
     for heading, section_rows in sections:
         lines.extend(["", f"## {heading}", "",
-                      "| Ticker | Company / Fund | Sector / Category | Price | Score | Grade | Signal | Why It Scored This Way |",
-                      "| --- | --- | --- | ---: | ---: | --- | --- | --- |"])
+                      "| Ticker | Company / Fund | Sector / Category | AI Score | Decision | Risk Level | Entry | Stop-Loss | 3–6 Month Target | Why It Scored This Way |",
+                      "| --- | --- | --- | ---: | --- | --- | ---: | ---: | ---: | --- |"])
         if not section_rows:
-            lines.append("| No available quotes | | | | | | | |")
-        for row in sorted(section_rows, key=lambda row: (-row["score"], row["ticker"])):
-            name = str(row.get("name") or row["ticker"]).replace("|", "\\|").replace("\n", " ")
-            category = str(row.get("sector_category") or "Unknown").replace("|", "\\|").replace("\n", " ")
-            rationale = str(row.get("rationale") or row["notes"]).replace("|", "\\|").replace("\n", " ")
-            lines.append(
-                f"| {row['ticker']} | {name} | {category} | {format_price(row['price'])} | "
-                f"{row['score']} | {row['grade']} | {row['recommendation']} | {rationale} |"
-            )
-    excluded = [row for row in rows if row.get("price") is None or
-                (row.get("asset_type", "Stock") == "Stock" and row["price"] < 5)]
+            lines.append("| No available quotes | | | | | | | | | |")
+        for row in sorted(section_rows, key=lambda row: (-(row["score"] if row["score"] is not None else -1), row["ticker"])):
+            lines.append(report_row(row))
+    lines.extend(["", "## Section 5: Active Portfolio (`portfolio.csv` HOLD / SELL Alerts)", ""])
+    if alerts:
+        lines.extend(["| Ticker | Alert | Details |", "| --- | --- | --- |"])
+        lines.extend(f"| {alert['ticker']} | {alert['status']} | {alert['details']} |" for alert in alerts)
+    else:
+        lines.append("No holdings found in `portfolio.csv`.")
+    excluded = [row for row in rows if row.get("asset_type", "Stock") == "Stock" and
+                (row.get("price") is None or row["price"] < 5)]
     lines.extend(["", "## Unavailable quotes and stocks below $5", ""])
     if excluded:
-        lines.extend(["| Ticker | Signal | Details |", "| --- | --- | --- |"])
-        lines.extend(
-            f"| {row['ticker']} | {row['recommendation']} | {row['notes'].replace('|', '/')} |"
-            for row in excluded
-        )
+        lines.extend([
+            "| Ticker | Company | Sector | AI Score | Decision | Risk Level | Entry | Stop-Loss | 3–6 Month Target | Why It Scored This Way |",
+            "| --- | --- | --- | ---: | --- | --- | ---: | ---: | ---: | --- |",
+        ])
+        lines.extend(report_row(row) for row in excluded)
     else:
         lines.append("None.")
     lines.extend(
@@ -640,11 +686,13 @@ def render_readme(
             "",
             "## Scoring",
             "",
-            "Stocks: trend/momentum (40), fundamentals (35), and risk/valuation (25). Trend loses 10 points each for RSI above 75 and price more than 18% above the 50-day average; overextended stocks are not BUY signals. Earnings growth is context only, not a scored factor. Missing data earns no points.",
+            "Low-price stocks: momentum (45), growth catalysts (35), and ATR-based volatility (20). Strong momentum means at least +5% over 21 sessions and +10% over 63 sessions. Revenue growth thresholds are strictly greater than 0%, 10%, and 20%. Earnings receive 10 points for positive year-over-year quarterly growth or improving quarter-over-quarter net-income growth; missing data earns no points. Volume is compared with the prior 20 sessions. RSI above 78 subtracts up to 5 momentum points.",
+            "",
+            "Mid/high-price stocks retain the institutional model: trend (40), fundamentals (35), risk/valuation (25).",
             "",
             "ETFs: trend/momentum (55) awards 12 points each for price above the 200-day and 50-day averages, 10 for the 50-day average above the 200-day average, 10 for RSI 45–68, and 11 for outperforming SPY over 63 trading sessions. Stability (45) awards up to 15 points each for ATR as a percentage of price, distance from the one-year high, and 20-day average volume. Missing metrics earn no points; corporate earnings are not scored.",
             "",
-            "Sleeves select up to two eligible candidates each: stocks at $5–$50 with score at least 60 and BUY or WATCH / HOLD; ETFs with score at least 65; and stocks above $50 with BUY signals. One position per eligible sleeve is selected first, then a second in sleeve order if profile position limits allow. Each position is capped by its sleeve's equal slot and the profile's ATR-stop risk budget. Below-$5 stocks are not eligible. Returns and stops are estimates, not guarantees.",
+            "Decision thresholds: TOP BUY ≥85, BUY ≥70, WATCH ≥50, otherwise AVOID; overextended entries are capped at WATCH and stocks below $5 are AVOID. Risk uses 14-day ATR as a percentage of price: Moderate ≤2%, High ≤5%, otherwise Aggressive. Entry is the last close, stop uses the configured ATR multiple, and the illustrative target adds 25% plus twice ATR% and 5% if above the 50-day average, capped at 40%. Targets are scenarios, not forecasts; no target or risk label is invented when data is missing.",
             "",
         ]
     )
@@ -658,8 +706,8 @@ def write_csv(rows: list[dict[str, Any]]) -> None:
         "name",
         "sector_category",
         "score",
-        "grade",
-        "recommendation",
+        "decision",
+        "risk_level",
         "trend_score",
         "fundamentals_score",
         "risk_valuation_score",
@@ -668,9 +716,7 @@ def write_csv(rows: list[dict[str, Any]]) -> None:
         "rsi",
         "sma50_distance_pct",
         "stop_loss",
-        "shares",
-        "allocation_dollars",
-        "sleeve",
+        "target_price",
         "rationale",
         "notes",
     ]
@@ -679,14 +725,13 @@ def write_csv(rows: list[dict[str, Any]]) -> None:
             file, fieldnames=columns, extrasaction="ignore", lineterminator="\n"
         )
         writer.writeheader()
-        writer.writerows(sorted(rows, key=lambda row: row["score"], reverse=True))
+        writer.writerows(sorted(rows, key=lambda row: row["score"] if row["score"] is not None else -1, reverse=True))
 
 
 def main() -> None:
     with CONFIG_PATH.open(encoding="utf-8") as file:
         config = json.load(file)
-    args = parse_args(config)
-    profile = config["risk_profiles"][args.risk_style]
+    profile = config["risk_profiles"][config["risk_style"]]
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
     stocks = list(dict.fromkeys(config["universe"]))
@@ -695,6 +740,14 @@ def main() -> None:
     if overlap:
         raise ValueError(f"Tickers cannot be both stocks and ETFs: {', '.join(sorted(overlap))}")
     price_data = load_price_data(list(dict.fromkeys(stocks + etfs + ["SPY"])))
+    if not any(
+        (close := get_column(price_data[symbol], "Close")) is not None
+        and not close.dropna().empty
+        and (price := number(close.dropna().iloc[-1])) is not None
+        and price > 0
+        for symbol in stocks + etfs if symbol in price_data
+    ):
+        raise RuntimeError("No market data available for the configured universe; existing reports were not replaced.")
     rows = [
         score_stock(symbol, price_data.get(symbol), profile)
         for symbol in stocks
@@ -708,10 +761,11 @@ def main() -> None:
         score_etf(symbol, price_data.get(symbol), price_data.get("SPY"), profile)
         for symbol in etfs
     )
-    allocations = allocate(rows, args.budget, profile)
+    for row in rows:
+        add_trade_context(row, price_data.get(row["ticker"]))
     alerts = portfolio_alerts(price_data)
     README_PATH.write_text(
-        render_readme(rows, allocations, alerts, args.budget, args.risk_style, profile),
+        render_readme(rows, alerts),
         encoding="utf-8",
     )
     write_csv(rows)
