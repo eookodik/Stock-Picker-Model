@@ -22,9 +22,15 @@
     }
   },
   "universe": [
-    "SOFI", "PLTR", "HOOD", "RKLB", "ACHR", "IONQ", "SNAP", "F", "VALE",
-    "AG", "PAAS", "SLV", "AMD", "UBER", "SHOP", "SQ", "COIN", "CELH",
-    "DKNG", "ARM", "WPM", "NEM", "ETN", "ANET", "NVDA", "MSFT", "AAPL",
-    "META", "AMZN", "GOOGL", "TSLA", "LLY", "AVGO", "COST", "NFLX", "UNH"
+    "SOFI", "HOOD", "RKLB", "ACHR", "IONQ", "SNAP", "F", "VALE",
+    "AG", "PAAS", "NU", "GRAB", "RIVN", "PLUG", "MARA", "CLSK", "BITF",
+    "HIMS", "PATH", "U", "PINS", "ROKU", "PLTR", "SHOP", "AMD", "UBER",
+    "XYZ", "COIN", "CELH", "DKNG", "ARM", "WPM", "NEM", "ETN", "ANET",
+    "NVDA", "MSFT", "AAPL", "META", "AMZN", "GOOGL", "TSLA", "LLY",
+    "AVGO", "COST", "NFLX", "UNH"
+  ],
+  "etfs": [
+    "VOO", "QQQ", "SCHD", "IWM", "SMH", "XLK", "XLE", "XLF",
+    "SLV", "GLD", "ICLN", "ARKK"
   ]
 }
