@@ -1,0 +1,57 @@
+name: Daily stock scan
+
+on:
+  schedule:
+    - cron: "30 13 * * 1-5"
+    - cron: "30 21 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      budget:
+        description: "Investment budget in dollars"
+        required: false
+        default: "1000.0"
+        type: string
+      risk_style:
+        description: "Risk profile"
+        required: false
+        default: "Balanced"
+        type: choice
+        options:
+          - Conservative
+          - Balanced
+          - Aggressive
+
+permissions:
+  contents: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run stock scan with dispatch inputs
+        if: github.event_name == 'workflow_dispatch'
+        run: python scripts/screener.py --budget "$BUDGET" --risk-style "$RISK_STYLE"
+        env:
+          BUDGET: ${{ inputs.budget }}
+          RISK_STYLE: ${{ inputs.risk_style }}
+      - name: Run stock scan with config defaults
+        if: github.event_name != 'workflow_dispatch'
+        run: python scripts/screener.py
+      - name: Commit generated results
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add results/
+          if ! git diff --cached --quiet; then
+            git commit -m "Update daily stock scan results"
+            git push
+          fi

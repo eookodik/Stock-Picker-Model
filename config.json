@@ -1,0 +1,30 @@
+{
+  "budget": 1000.0,
+  "risk_style": "Balanced",
+  "risk_profiles": {
+    "Conservative": {
+      "max_positions": 5,
+      "risk_per_trade_pct": 0.015,
+      "stop_loss_atr_mult": 1.5,
+      "min_score_buy": 75
+    },
+    "Balanced": {
+      "max_positions": 4,
+      "risk_per_trade_pct": 0.025,
+      "stop_loss_atr_mult": 2.0,
+      "min_score_buy": 70
+    },
+    "Aggressive": {
+      "max_positions": 3,
+      "risk_per_trade_pct": 0.04,
+      "stop_loss_atr_mult": 2.5,
+      "min_score_buy": 65
+    }
+  },
+  "universe": [
+    "SOFI", "PLTR", "HOOD", "RKLB", "ACHR", "IONQ", "SNAP", "F", "VALE",
+    "AG", "PAAS", "SLV", "AMD", "UBER", "SHOP", "SQ", "COIN", "CELH",
+    "DKNG", "ARM", "WPM", "NEM", "ETN", "ANET", "NVDA", "MSFT", "AAPL",
+    "META", "AMZN", "GOOGL", "TSLA", "LLY", "AVGO", "COST", "NFLX", "UNH"
+  ]
+}
