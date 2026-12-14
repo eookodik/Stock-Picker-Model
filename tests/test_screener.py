@@ -108,7 +108,8 @@ class ScreenerTests(unittest.TestCase):
                   "universe": ["SMALL", "MID", "BIG", "NOQUOTE", "PENNY"], "etfs": ["FUND", "MISSING"]}
         data = {"SMALL": frame(30), "MID": frame(100), "BIG": frame(300),
                 "PENNY": frame(3), "FUND": frame(100), "SPY": frame(90)}
-        info = {"shortName": "Example name", "sector": "Tech", "category": "Growth fund",
+        info = {"shortName": "Example name", "longBusinessSummary": "Example makes useful software. It also sells services.",
+                "sector": "Tech", "category": "Growth fund",
                 "revenueGrowth": .3, "earningsQuarterlyGrowth": .1, "freeCashflow": 1}
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -128,6 +129,11 @@ class ScreenerTests(unittest.TestCase):
                           "Why It Scored This Way", "Growth fund", "3–6 Month Target"):
                 self.assertIn(value, report)
             self.assertNotIn("Budget Allocation", report)
+            self.assertLess(report.index("Low-Price High-Growth"), report.index("Core, Sector & Precious Metals ETFs"))
+            self.assertLess(report.index("Core, Sector & Precious Metals ETFs"), report.index("Mid-Level Leaders"))
+            self.assertLess(report.index("Mid-Level Leaders"), report.index("High-Dollar Giants"))
+            self.assertIn("Example makes useful software.", report)
+            self.assertIn("Shares / $100", report)
             with (root / "results" / "daily_scores.csv").open() as file:
                 rows = list(csv.DictReader(file))
             self.assertEqual(len(rows), 7)
@@ -148,6 +154,82 @@ class ScreenerTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "existing reports were not replaced"):
                     screener.main()
             self.assertEqual((root / "results" / "README.md").read_text(), "previous report")
+
+    def test_fractional_100_dollar_examples_and_names(self):
+        shares, gain, loss = screener.example_math(
+            {"price": 32, "target_price": 40, "stop_loss": 28}
+        )
+        self.assertEqual(shares, "3.1250")
+        self.assertEqual(gain, "+$25.00 (+25.0%)")
+        self.assertEqual(loss, "-$12.50 (-12.5%)")
+        self.assertEqual(screener.example_math({"price": 20, "target_price": None, "stop_loss": 18}),
+                         ("5.0000", "N/A", "-$10.00 (-10.0%)"))
+        with patch.object(screener, "fundamentals_for", return_value=(
+            {"longName": "Full Company Name", "shortName": "Short"}, None
+        )), patch.object(screener, "improving_quarterly_earnings", return_value=(None, "unavailable")):
+            row = screener.score_stock("X", frame(), PROFILE)
+        self.assertEqual(row["name"], "Full Company Name")
+
+    def test_signal_lifecycle_and_missing_quotes(self):
+        buy = {"ticker": "X", "name": "Example", "tier": "Tier 1",
+               "decision": "BUY", "price": 20.0, "stop_loss": 18.0, "target_price": 26.0}
+        signals = screener.update_signals([], [buy], {}, "2026-01-01")
+        self.assertEqual(len(signals), 1)
+        self.assertEqual(signals[0]["entry_price"], "20.0")
+        screener.update_signals(signals, [buy], {}, "2026-01-02")
+        self.assertEqual(len(signals), 1)
+        self.assertEqual(signals[0]["status"], screener.ACTIVE)
+        self.assertEqual(signals[0]["current_price"], "")
+        self.assertEqual(signals[0]["quote_status"], "Quote unavailable")
+        price_data = {"X": pd.DataFrame({"Close": [24.0]})}
+        screener.update_signals(signals, [buy], price_data, "2026-01-03")
+        self.assertAlmostEqual(float(signals[0]["return_pct"]), 20)
+        self.assertAlmostEqual(float(signals[0]["$100_value"]), 120)
+        screener.update_signals(signals, [buy], {"X": pd.DataFrame({"Close": [27]})}, "2026-01-04")
+        self.assertEqual(signals[0]["status"], "TARGET HIT")
+        self.assertEqual(len(signals), 1)
+        screener.update_signals(signals, [buy], {"X": pd.DataFrame({"Close": [19]})}, "2026-01-04")
+        self.assertEqual(len(signals), 1)
+        self.assertEqual(signals[0]["current_price"], "27.0")
+        screener.update_signals(signals, [buy], {"X": pd.DataFrame({"Close": [20]})}, "2026-01-05")
+        self.assertEqual(len(signals), 2)
+        screener.update_signals(signals, [], {"X": pd.DataFrame({"Close": [17]})}, "2026-01-06")
+        self.assertEqual(signals[1]["status"], "STOPPED OUT")
+        self.assertEqual(signals[0]["status"], "TARGET HIT")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "signals_log.csv"
+            screener.write_signals(path, signals)
+            self.assertEqual(screener.read_signals(path), signals)
+
+    def test_tracked_ticker_removed_from_universe_is_downloaded(self):
+        config = {"risk_style": "Balanced", "risk_profiles": {"Balanced": PROFILE},
+                  "universe": ["CURRENT"], "etfs": []}
+        signal = {"first_seen_date": "2026-01-01", "ticker": "OLD", "company_name": "Old",
+                  "tier": "Tier 1", "entry_price": "10", "stop_loss": "8",
+                  "target_price": "12", "current_price": "10", "return_pct": "0",
+                  "$100_value": "100", "status": screener.ACTIVE, "closed_date": "",
+                  "quote_status": "Latest close"}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "config.json").write_text(json.dumps(config))
+            (root / "results").mkdir()
+            screener.write_signals(root / "results" / "signals_log.csv", [signal])
+            with patch.object(screener, "ROOT", root), \
+                 patch.object(screener, "CONFIG_PATH", root / "config.json"), \
+                 patch.object(screener, "RESULTS_DIR", root / "results"), \
+                 patch.object(screener, "README_PATH", root / "results" / "README.md"), \
+                 patch.object(screener, "CSV_PATH", root / "results" / "daily_scores.csv"), \
+                 patch.object(screener, "load_price_data", return_value={
+                     "CURRENT": frame(), "OLD": pd.DataFrame({"Close": [12.5]})
+                 }) as download, \
+                 patch.object(screener, "fundamentals_for", return_value=({}, None)), \
+                 patch.object(screener, "improving_quarterly_earnings", return_value=(None, "unavailable")), \
+                 patch.object(screener, "portfolio_alerts", return_value=[]):
+                screener.main()
+            self.assertIn("OLD", download.call_args.args[0])
+            saved = screener.read_signals(root / "results" / "signals_log.csv")
+            self.assertEqual(saved[0]["status"], "TARGET HIT")
+            self.assertIn("TARGET HIT", (root / "results" / "README.md").read_text())
 
 
 if __name__ == "__main__":
