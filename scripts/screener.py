@@ -6,6 +6,7 @@ from __future__ import annotations
 import csv
 import json
 import math
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,8 @@ PORTFOLIO_PATH = ROOT / "portfolio.csv"
 RESULTS_DIR = ROOT / "results"
 README_PATH = RESULTS_DIR / "README.md"
 CSV_PATH = RESULTS_DIR / "daily_scores.csv"
+
+
 def load_price_data(tickers: list[str]) -> dict[str, pd.DataFrame]:
     try:
         downloaded = yf.download(
@@ -117,6 +120,14 @@ def describe_growth(label: str, value: float | None) -> str:
     if value is None:
         return f"{label} growth unavailable"
     return f"{label} growth is {value * 100:+.1f}%"
+
+
+def identity(info: dict[str, Any], symbol: str) -> dict[str, str]:
+    description = info.get("longBusinessSummary")
+    return {
+        "name": info.get("longName") or info.get("shortName") or symbol,
+        "description": description.strip() if isinstance(description, str) else "",
+    }
 
 
 def stop_for(frame: pd.DataFrame, close: pd.Series, price: float, profile: dict[str, Any]) -> tuple[float, str]:
@@ -238,7 +249,7 @@ def score_turnaround(
         reasons.append(stop_note)
     return {
         "ticker": symbol, "asset_type": "Stock",
-        "name": info.get("shortName") or symbol,
+        **identity(info, symbol),
         "sector_category": info.get("sector") or "Unknown",
         "score": trend + growth + risk_points, "trend_score": trend,
         "fundamentals_score": growth, "risk_valuation_score": risk_points,
@@ -413,7 +424,7 @@ def score_stock(
     return {
         "ticker": symbol,
         "asset_type": "Stock",
-        "name": info.get("shortName") or symbol,
+        **identity(info, symbol),
         "sector_category": info.get("sector") or "Unknown",
         "rationale": rationale,
         "score": score,
@@ -503,7 +514,7 @@ def score_etf(
     return {
         "ticker": symbol,
         "asset_type": "ETF",
-        "name": info.get("shortName") or symbol,
+        **identity(info, symbol),
         "sector_category": info.get("category") or "Unknown",
         "score": score,
         "trend_score": trend,
@@ -523,6 +534,7 @@ def score_etf(
 
 def add_trade_context(row: dict[str, Any], frame: pd.DataFrame | None) -> None:
     price = row.get("price")
+    row["score_rationale"] = row.get("rationale") or row.get("notes", "")
     row["risk_level"] = "Unknown"
     row["target_price"] = None
     row["decision"] = "AVOID"
@@ -559,6 +571,108 @@ def add_trade_context(row: dict[str, Any], frame: pd.DataFrame | None) -> None:
         if row["decision"] in ("TOP BUY", "BUY"):
             row["decision"] = "WATCH"
             row["rationale"] += " Overextended entry: decision capped at WATCH."
+
+
+SIGNAL_COLUMNS = [
+    "first_seen_date", "ticker", "company_name", "tier", "entry_price",
+    "stop_loss", "target_price", "current_price", "return_pct", "$100_value",
+    "status", "closed_date", "quote_status",
+]
+ACTIVE = "ACTIVE - ON TRACK"
+TERMINAL_STATUSES = {"TARGET HIT", "STOPPED OUT"}
+
+
+def read_signals(path: Path) -> list[dict[str, str]]:
+    if not path.exists():
+        return []
+    with path.open(newline="", encoding="utf-8") as file:
+        reader = csv.DictReader(file)
+        if reader.fieldnames is None or not set(SIGNAL_COLUMNS).issubset(reader.fieldnames):
+            raise ValueError(f"{path} has an invalid signal log header")
+        signals = list(reader)
+    for signal in signals:
+        entry = number(signal.get("entry_price"))
+        stop = number(signal.get("stop_loss"))
+        target = number(signal.get("target_price"))
+        if (not signal.get("ticker") or not signal.get("first_seen_date")
+                or entry is None or entry <= 0 or stop is None or not 0 < stop < entry
+                or (signal.get("target_price") and (target is None or target <= entry))
+                or signal.get("status") not in TERMINAL_STATUSES | {ACTIVE}):
+            raise ValueError(f"Invalid signal log entry for {signal.get('ticker')!r} in {path}")
+    return signals
+
+
+def latest_price(frame: pd.DataFrame | None) -> float | None:
+    if frame is None:
+        return None
+    close = get_column(frame, "Close")
+    if close is None or close.dropna().empty:
+        return None
+    value = number(close.dropna().iloc[-1])
+    return value if value is not None and value > 0 else None
+
+
+def update_signals(
+    signals: list[dict[str, str]], rows: list[dict[str, Any]],
+    price_data: dict[str, pd.DataFrame], today: str,
+) -> list[dict[str, str]]:
+    closed_today = set()
+    for signal in signals:
+        if signal["status"] in TERMINAL_STATUSES:
+            if signal["closed_date"] == today:
+                closed_today.add(signal["ticker"])
+            continue
+        current = latest_price(price_data.get(signal["ticker"]))
+        if current is None:
+            signal.update(current_price="", return_pct="", **{"$100_value": ""},
+                          quote_status="Quote unavailable")
+            continue
+        entry = float(signal["entry_price"])
+        stop = float(signal["stop_loss"])
+        target = number(signal["target_price"])
+        signal.update(
+            current_price=str(current),
+            return_pct=str((current / entry - 1) * 100),
+            **{"$100_value": str(100 * current / entry)},
+            quote_status="Latest close",
+        )
+        if current <= stop:
+            signal.update(status="STOPPED OUT", closed_date=today)
+            closed_today.add(signal["ticker"])
+        elif target is not None and current >= target:
+            signal.update(status="TARGET HIT", closed_date=today)
+            closed_today.add(signal["ticker"])
+
+    open_tickers = {signal["ticker"] for signal in signals if signal["status"] == ACTIVE}
+    for row in rows:
+        ticker = row["ticker"]
+        entry = number(row.get("price"))
+        stop = number(row.get("stop_loss"))
+        target = number(row.get("target_price"))
+        if (row["decision"] not in ("BUY", "TOP BUY") or ticker in open_tickers
+                or ticker in closed_today or entry is None or entry <= 0
+                or stop is None or not 0 < stop < entry
+                or (target is not None and target <= entry)):
+            continue
+        signals.append({
+            "first_seen_date": today, "ticker": ticker,
+            "company_name": row.get("name") or ticker, "tier": row["tier"],
+            "entry_price": str(entry), "stop_loss": str(stop),
+            "target_price": str(target) if target is not None else "",
+            "current_price": str(entry), "return_pct": "0.0", "$100_value": "100.0",
+            "status": ACTIVE, "closed_date": "", "quote_status": "Latest close",
+        })
+        open_tickers.add(ticker)
+    return signals
+
+
+def write_signals(path: Path, signals: list[dict[str, str]]) -> None:
+    temporary = path.with_suffix(".tmp")
+    with temporary.open("w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=SIGNAL_COLUMNS, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(signals)
+    temporary.replace(path)
 
 
 def portfolio_alerts(
@@ -615,22 +729,72 @@ def format_price(value: Any) -> str:
     return f"${value:,.2f}" if value is not None else "N/A"
 
 
+def example_math(row: dict[str, Any]) -> tuple[str, str, str]:
+    price = number(row.get("price"))
+    if price is None or price <= 0:
+        return "N/A", "N/A", "N/A"
+    shares = round(100 / price, 4)
+
+    def outcome(value: Any) -> str:
+        level = number(value)
+        if level is None:
+            return "N/A"
+        change = shares * (level - price)
+        sign = "+" if change >= 0 else "-"
+        return f"{sign}${abs(change):.2f} ({change:+.1f}%)"
+
+    return f"{shares:.4f}", outcome(row.get("target_price")), outcome(row.get("stop_loss"))
+
+
 def report_row(row: dict[str, Any]) -> str:
     def safe(value: Any) -> str:
         return str(value).replace("|", "\\|").replace("\n", " ")
 
+    shares, profit, loss = example_math(row)
     return (
-        f"| {safe(row['ticker'])} | {safe(row.get('name') or row['ticker'])} | "
+        f"| {safe(row['ticker'])} — {safe(row.get('name') or row['ticker'])} | "
         f"{safe(row.get('sector_category') or 'Unknown')} | "
         f"{row['score'] if row['score'] is not None else 'N/A'} | {row['decision']} | "
         f"{row['risk_level']} | {format_price(row['price'])} | {format_price(row.get('stop_loss'))} | "
-        f"{format_price(row['target_price'])} | {safe(row.get('rationale') or row['notes'])} |"
+        f"{format_price(row['target_price'])} | {shares} | {profit} | {loss} |"
     )
+
+
+def insight(row: dict[str, Any]) -> str:
+    name = str(row.get("name") or row["ticker"]).replace("|", "\\|").replace("\n", " ")
+    description = row.get("description", "").strip()
+    if description:
+        business = re.split(r"(?<=[.!?])\s+", description.replace("\n", " "), maxsplit=1)[0].rstrip(".!?")
+    elif row.get("sector_category") and row["sector_category"] != "Unknown":
+        business = (f"is an ETF in the {row['sector_category']} category"
+                    if row.get("asset_type") == "ETF"
+                    else f"operates in the {row['sector_category']} sector")
+        business = f"{name} {business}"
+    else:
+        business = f"Business or fund description for {name} is unavailable"
+    rationale = str(row.get("score_rationale") or row.get("rationale") or row.get("notes") or "Scoring details unavailable")
+    factors = [part.strip().rstrip(".") for part in rationale.split(";") if part.strip()]
+    # Prefer the directly observed trend and growth/benchmark context.
+    selected = factors[:1]
+    for factor in factors[1:]:
+        if any(term in factor.lower() for term in ("revenue growth", "versus spy", "overextend", "penalty")):
+            selected.append(factor)
+        if len(selected) == 3:
+            break
+    drivers = "; ".join(selected) or "Scoring details unavailable"
+    target = row.get("target_price")
+    stop = row.get("stop_loss")
+    outlook = (f"The illustrative target is {format_price(target)}"
+               if target is not None else "An illustrative target is unavailable")
+    risk = (f"the stop is {format_price(stop)} and risk is {row['risk_level']}"
+            if stop is not None else "the stop and risk assessment may be unavailable")
+    return f"- **{row['ticker']} — {name}:** {business}. {drivers[0].upper() + drivers[1:]}. {outlook}; {risk}."
 
 
 def render_readme(
     rows: list[dict[str, Any]],
     alerts: list[dict[str, Any]],
+    signals: list[dict[str, str]],
 ) -> str:
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     lines = [
@@ -647,24 +811,56 @@ def render_readme(
             "",
         ])
     sections = [
-        ("Section 1: Low-Price High-Growth ($5 – $50 / share) — 3–6 Month Breakout & Turnaround Candidates",
+        ("Section 1: Low-Price High-Growth ($5 – $50 / share) — 3–6 Month Turnaround & Breakout Picks",
          [row for row in rows if row.get("asset_type", "Stock") == "Stock" and row.get("price") is not None and 5 <= row["price"] <= 50]),
-        ("Section 2: Mid-Level Leaders ($50 – $200 / share)",
-         [row for row in rows if row.get("asset_type", "Stock") == "Stock" and row.get("price") is not None and 50 < row["price"] <= 200]),
-        ("Section 3: High-Dollar Giants ($200+ / share)",
-         [row for row in rows if row.get("asset_type", "Stock") == "Stock" and row.get("price") is not None and row["price"] > 200]),
-        ("Section 4: Core, Sector & Precious Metals ETFs",
+        ("Section 2: Core, Sector & Precious Metals ETFs",
          [row for row in rows if row.get("asset_type") == "ETF"]),
+        ("Section 3: Mid-Level Leaders ($50 – $200 / share)",
+         [row for row in rows if row.get("asset_type", "Stock") == "Stock" and row.get("price") is not None and 50 < row["price"] <= 200]),
+        ("Section 4: High-Dollar Giants ($200+ / share)",
+         [row for row in rows if row.get("asset_type", "Stock") == "Stock" and row.get("price") is not None and row["price"] > 200]),
     ]
     for heading, section_rows in sections:
         lines.extend(["", f"## {heading}", "",
-                      "| Ticker | Company / Fund | Sector / Category | AI Score | Decision | Risk Level | Entry | Stop-Loss | 3–6 Month Target | Why It Scored This Way |",
-                      "| --- | --- | --- | ---: | --- | --- | ---: | ---: | ---: | --- |"])
+                      "| Ticker — Company / Fund | Sector / Category | Score | Decision | Risk | Entry | Stop | 3–6 Month Target | Shares / $100 | Target profit / $100 | Stop loss / $100 |",
+                      "| --- | --- | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |"])
         if not section_rows:
             lines.append("| No available quotes | | | | | | | | | |")
-        for row in sorted(section_rows, key=lambda row: (-(row["score"] if row["score"] is not None else -1), row["ticker"])):
+        ranked = sorted(section_rows, key=lambda row: (-(row["score"] if row["score"] is not None else -1), row["ticker"]))
+        for row in ranked:
             lines.append(report_row(row))
-    lines.extend(["", "## Section 5: Active Portfolio (`portfolio.csv` HOLD / SELL Alerts)", ""])
+        lines.extend(["", "### Detailed Stock Insights & Outlook — Why It Scored This Way", ""])
+        for row in ranked:
+            lines.append(insight(row))
+        if not ranked:
+            lines.append("No ranked picks in this section.")
+    lines.extend([
+        "", "## Section 5: Tracked Performance (BUY Signal History & `portfolio.csv`)",
+        "", "### Model Signal Track Record", "",
+        "Signals use the last available daily close, not intraday highs/lows or actual trades. "
+        "Open signals with unavailable quotes remain active and show N/A. Closed signals retain their closing values; "
+        "a new signal can be logged on a later day.",
+        "",
+    ])
+    if signals:
+        lines.extend([
+            "| First seen (UTC) | Ticker — Company / Fund | Tier | Entry | Stop | Target | Latest close | Return | $100 value | Status |",
+            "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
+        ])
+        for signal in reversed(signals):
+            change = number(signal["return_pct"])
+            lines.append(
+                f"| {signal['first_seen_date']} | {signal['ticker']} — {signal['company_name'].replace('|', '/')} | "
+                f"{signal['tier'].replace('|', '/')} | {format_price(number(signal['entry_price']))} | "
+                f"{format_price(number(signal['stop_loss']))} | {format_price(number(signal['target_price']))} | "
+                f"{format_price(number(signal['current_price']))} | "
+                f"{f'{change:+.1f}%' if change is not None else 'N/A'} | "
+                f"{format_price(number(signal['$100_value']))} | {signal['status']}"
+                f"{' (quote unavailable)' if signal['quote_status'] == 'Quote unavailable' else ''} |"
+            )
+    else:
+        lines.append("No BUY signals logged yet.")
+    lines.extend(["", "### Manual Portfolio HOLD / SELL Alerts", ""])
     if alerts:
         lines.extend(["| Ticker | Alert | Details |", "| --- | --- | --- |"])
         lines.extend(f"| {alert['ticker']} | {alert['status']} | {alert['details']} |" for alert in alerts)
@@ -675,8 +871,8 @@ def render_readme(
     lines.extend(["", "## Unavailable quotes and stocks below $5", ""])
     if excluded:
         lines.extend([
-            "| Ticker | Company | Sector | AI Score | Decision | Risk Level | Entry | Stop-Loss | 3–6 Month Target | Why It Scored This Way |",
-            "| --- | --- | --- | ---: | --- | --- | ---: | ---: | ---: | --- |",
+            "| Ticker — Company | Sector | Score | Decision | Risk | Entry | Stop | Target | Shares / $100 | Target profit / $100 | Stop loss / $100 |",
+            "| --- | --- | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
         ])
         lines.extend(report_row(row) for row in excluded)
     else:
@@ -685,6 +881,8 @@ def render_readme(
         [
             "",
             "## Scoring",
+            "",
+            "The $100 examples use fractional shares rounded to four decimals and the unrounded entry, stop and target prices. Percentages use $100 as the denominator; rounding can leave cash uninvested or require slightly more than $100. They exclude fees, taxes and slippage. Stop losses are estimates, not maximum guaranteed losses: gaps can result in larger losses.",
             "",
             "Low-price stocks: momentum (45), growth catalysts (35), and ATR-based volatility (20). Strong momentum means at least +5% over 21 sessions and +10% over 63 sessions. Revenue growth thresholds are strictly greater than 0%, 10%, and 20%. Earnings receive 10 points for positive year-over-year quarterly growth or improving quarter-over-quarter net-income growth; missing data earns no points. Volume is compared with the prior 20 sessions. RSI above 78 subtracts up to 5 momentum points.",
             "",
@@ -739,7 +937,10 @@ def main() -> None:
     overlap = set(stocks) & set(etfs)
     if overlap:
         raise ValueError(f"Tickers cannot be both stocks and ETFs: {', '.join(sorted(overlap))}")
-    price_data = load_price_data(list(dict.fromkeys(stocks + etfs + ["SPY"])))
+    signals_path = RESULTS_DIR / "signals_log.csv"
+    signals = read_signals(signals_path)
+    tracked = [signal["ticker"] for signal in signals if signal["status"] == ACTIVE]
+    price_data = load_price_data(list(dict.fromkeys(stocks + etfs + tracked + ["SPY"])))
     if not any(
         (close := get_column(price_data[symbol], "Close")) is not None
         and not close.dropna().empty
@@ -762,13 +963,23 @@ def main() -> None:
         for symbol in etfs
     )
     for row in rows:
+        if row.get("price") is None:
+            info, warning = fundamentals_for(row["ticker"])
+            row.update(identity(info, row["ticker"]))
+            row["sector_category"] = (
+                info.get("category") if row["asset_type"] == "ETF" else info.get("sector")
+            ) or "Unknown"
+            if warning:
+                row["rationale"] += f" {warning}."
         add_trade_context(row, price_data.get(row["ticker"]))
+    signals = update_signals(signals, rows, price_data, datetime.now(timezone.utc).date().isoformat())
     alerts = portfolio_alerts(price_data)
     README_PATH.write_text(
-        render_readme(rows, alerts),
+        render_readme(rows, alerts, signals),
         encoding="utf-8",
     )
     write_csv(rows)
+    write_signals(signals_path, signals)
     print(f"Wrote {README_PATH.relative_to(ROOT)} and {CSV_PATH.relative_to(ROOT)}")
 
 

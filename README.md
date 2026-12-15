@@ -17,7 +17,8 @@ ATR stop-loss multiple. Add current holdings to
 `portfolio.csv`; the report flags positions as `HOLD` or `SELL` when the
 latest quote reaches the recorded stop loss.
 
-The scanner creates `results/README.md` and `results/daily_scores.csv`.
+The scanner creates `results/README.md`, `results/daily_scores.csv`, and
+`results/signals_log.csv`.
 Stocks priced $5–$50 use a turnaround model (45 points momentum, 35 growth
 catalysts, 20 volatility). More expensive stocks retain the institutional
 model (40 trend, 35 fundamentals, 25 risk/valuation). ETFs use a separate
@@ -29,6 +30,17 @@ The report includes ATR-based risk tags, stops, and illustrative 3–6 month
 price scenarios. The targets are not forecasts or guarantees. Unknown data is
 identified explicitly; if all market data is unavailable the scan fails
 without replacing existing reports.
+
+The report includes fractional-share $100 examples, rounded to four decimal
+places, and per-pick descriptions. Stop outcomes are estimates, not guaranteed
+maximum losses. BUY and TOP BUY signals are recorded once while open, with
+the initial entry, stop, and target frozen. Open signals continue to be tracked
+even if removed from the configured universe. Each scan compares the latest
+daily close with those levels; it does not detect intraday touches, execute
+trades, or account for fees and slippage. Closed signals retain their final
+observed close, and a fresh signal may be logged on a later day. Unavailable
+quotes leave signals active and performance unavailable; a missing target
+cannot trigger a target-hit status.
 
 ## Scheduled scans
 
