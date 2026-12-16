@@ -677,8 +677,25 @@ def write_signals(path: Path, signals: list[dict[str, str]]) -> None:
 
 def portfolio_alerts(
     price_data: dict[str, pd.DataFrame],
+    rows: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     alerts: list[dict[str, Any]] = []
+    stock_scores = {
+        row["ticker"]: row
+        for row in rows or []
+        if row.get("asset_type", "Stock") == "Stock"
+    }
+    top_buys = sorted(
+        (
+            row for row in stock_scores.values()
+            if row.get("decision") in ("BUY", "TOP BUY")
+            and row.get("price") is not None
+            and row.get("stop_loss") is not None
+            and row.get("target_price") is not None
+            and row["target_price"] > row["price"] > row["stop_loss"]
+        ),
+        key=lambda row: (-row["score"], row["ticker"]),
+    )
     if not PORTFOLIO_PATH.exists():
         return alerts
     try:
@@ -689,6 +706,9 @@ def portfolio_alerts(
                 if not symbol:
                     continue
                 stop_loss = number(holding.get("stop_loss"))
+                entry_price = number(holding.get("entry_price"))
+                stock = stock_scores.get(symbol)
+                ai_score = stock.get("score") if stock else None
                 frame = price_data.get(symbol)
                 current_price: float | None = None
                 if frame is not None:
@@ -717,9 +737,43 @@ def portfolio_alerts(
                     details = f"Latest price ${current_price:.2f}."
                     if stop_loss is not None:
                         details += f" Stop ${stop_loss:.2f}."
-                alerts.append(
-                    {"ticker": symbol, "status": status, "details": details}
+                gain_pct = (
+                    (current_price / entry_price - 1) * 100
+                    if current_price is not None and entry_price is not None and entry_price > 0
+                    else None
                 )
+                detail_parts = [details, f"AI score {ai_score}" if ai_score is not None else "AI score unavailable"]
+                if gain_pct is not None:
+                    detail_parts.append(f"return vs. ${entry_price:.3f} entry {gain_pct:+.1f}%")
+                rotate = None
+                if top_buys and ai_score is not None and (
+                    ai_score < 60 or top_buys[0]["score"] - ai_score > 15
+                ):
+                    replacement = next(
+                        (candidate for candidate in top_buys if candidate["ticker"] != symbol),
+                        None,
+                    )
+                    if replacement is not None:
+                        entry = replacement["price"]
+                        upside = replacement["target_price"] - entry
+                        downside = entry - replacement["stop_loss"]
+                        ratio = upside / downside if downside > 0 else None
+                        ratio_text = f"{ratio:.2f}:1" if ratio is not None else "unavailable"
+                        rotate = (
+                            f"ROTATE / CONSIDER TRIMMING: {replacement['ticker']} "
+                            f"({replacement.get('name') or replacement['ticker']}, score "
+                            f"{replacement['score']}) is a higher-scoring BUY; target/stop "
+                            f"upside/downside ratio {ratio_text}."
+                        )
+                        detail_parts.append(rotate)
+                alerts.append({
+                    "ticker": symbol,
+                    "status": status,
+                    "details": " ".join(detail_parts),
+                    "ai_score": ai_score,
+                    "gain_pct": gain_pct,
+                    "rotation": rotate,
+                })
     except (OSError, csv.Error) as exc:
         print(f"Warning: could not read {PORTFOLIO_PATH}: {exc}")
     return alerts
@@ -862,8 +916,19 @@ def render_readme(
         lines.append("No BUY signals logged yet.")
     lines.extend(["", "### Manual Portfolio HOLD / SELL Alerts", ""])
     if alerts:
-        lines.extend(["| Ticker | Alert | Details |", "| --- | --- | --- |"])
-        lines.extend(f"| {alert['ticker']} | {alert['status']} | {alert['details']} |" for alert in alerts)
+        lines.extend([
+            "| Ticker | Alert | AI Score | Return vs. Entry | Latest Price / Stop | Rotation Alert |",
+            "| --- | --- | ---: | ---: | --- | --- |",
+        ])
+        for alert in alerts:
+            gain = alert.get("gain_pct")
+            lines.append(
+                f"| {alert['ticker']} | {alert['status']} | "
+                f"{alert.get('ai_score') if alert.get('ai_score') is not None else 'N/A'} | "
+                f"{f'{gain:+.1f}%' if gain is not None else 'N/A'} | "
+                f"{alert['details'].split(' AI score ')[0]} | "
+                f"{alert.get('rotation') or '—'} |"
+            )
     else:
         lines.append("No holdings found in `portfolio.csv`.")
     excluded = [row for row in rows if row.get("asset_type", "Stock") == "Stock" and

@@ -42,6 +42,12 @@ observed close, and a fresh signal may be logged on a later day. Unavailable
 quotes leave signals active and performance unavailable; a missing target
 cannot trigger a target-hit status.
 
+Portfolio alerts show each held symbol's latest close, stop status, model score,
+and return relative to its recorded entry price. A rotation note is shown when
+the holding scores below 60 or trails the strongest BUY stock by more than 15
+points; it includes the replacement's target-to-stop ratio. The report never
+displays the portfolio CSV's share count.
+
 ## Scheduled scans
 
 `.github/workflows/daily_scan.yml` runs on changes to `main` outside `results/`,

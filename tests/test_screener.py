@@ -231,6 +231,54 @@ class ScreenerTests(unittest.TestCase):
             self.assertEqual(saved[0]["status"], "TARGET HIT")
             self.assertIn("TARGET HIT", (root / "results" / "README.md").read_text())
 
+    def test_portfolio_ai_score_return_and_rotation_ratio(self):
+        holdings = "ticker,entry_date,entry_price,shares,stop_loss,notes\nANF,2026-06-01,79.655,1,165.00,Reference unit\n"
+        held = pd.DataFrame({"Close": [185.0]})
+        rows = [
+            {"ticker": "ANF", "asset_type": "Stock", "score": 65, "decision": "WATCH"},
+            {"ticker": "BUY", "asset_type": "Stock", "name": "Replacement Co.",
+             "score": 90, "decision": "BUY", "price": 40.0,
+             "stop_loss": 36.0, "target_price": 52.0},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "portfolio.csv"
+            path.write_text(holdings)
+            with patch.object(screener, "PORTFOLIO_PATH", path):
+                alerts = screener.portfolio_alerts({"ANF": held}, rows)
+        alert = alerts[0]
+        self.assertEqual(alert["status"], "HOLD")
+        self.assertEqual(alert["ai_score"], 65)
+        self.assertAlmostEqual(alert["gain_pct"], (185 / 79.655 - 1) * 100)
+        self.assertIn("ROTATE / CONSIDER TRIMMING", alert["rotation"])
+        self.assertIn("BUY (Replacement Co., score 90)", alert["rotation"])
+        self.assertIn("3.00:1", alert["rotation"])
+        report = screener.render_readme([], alerts, [])
+        self.assertIn("AI Score", report)
+        self.assertIn("ROTATE / CONSIDER TRIMMING", report)
+        self.assertNotIn("| Shares |", report)
+
+    def test_portfolio_below_60_rotates_even_when_gap_is_not_over_15(self):
+        rows = [
+            {"ticker": "ANF", "asset_type": "Stock", "score": 58, "decision": "WATCH"},
+            {"ticker": "BUY", "asset_type": "Stock", "name": "Replacement",
+             "score": 70, "decision": "BUY", "price": 40.0,
+             "stop_loss": 38.0, "target_price": 44.0},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "portfolio.csv"
+            path.write_text("ticker,entry_date,entry_price,shares,stop_loss,notes\nANF,2026-06-01,80,1,60,Reference\n")
+            with patch.object(screener, "PORTFOLIO_PATH", path):
+                alerts = screener.portfolio_alerts(
+                    {"ANF": pd.DataFrame({"Close": [100.0]})}, rows
+                )
+        self.assertIn("ROTATE / CONSIDER TRIMMING", alerts[0]["rotation"])
+
+    def test_requested_stocks_and_etfs_are_configured(self):
+        config = json.loads(screener.CONFIG_PATH.read_text())
+        self.assertIn("ANF", config["universe"])
+        for ticker in ("CIBR", "HACK", "BUG", "IHAK", "WCBR", "VGT", "PSWD"):
+            self.assertIn(ticker, config["etfs"])
+
 
 if __name__ == "__main__":
     unittest.main()
