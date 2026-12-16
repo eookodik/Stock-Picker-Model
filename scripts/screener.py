@@ -720,13 +720,19 @@ PROFIT_MILESTONES = (20, 35, 75, 150, 250, 350)
 
 def read_alert_state(path: Path) -> dict[str, Any]:
     if not path.exists():
-        return {"version": 1, "holdings": {}, "low_price": {}, "pending": []}
+        return {
+            "version": 1, "holdings": {}, "low_price": {}, "pending": [],
+            "core_winner_prices": {},
+        }
     with path.open(encoding="utf-8") as file:
         state = json.load(file)
     if (not isinstance(state, dict) or state.get("version") != 1
             or not isinstance(state.get("holdings"), dict)
             or not isinstance(state.get("low_price"), dict)
             or not isinstance(state.get("pending"), list)
+            or ("core_winner_prices" in state and not isinstance(state["core_winner_prices"], dict))
+            or any(not isinstance(key, str) or number(value) is None or number(value) <= 0
+                   for key, value in state.get("core_winner_prices", {}).items())
             or any(not isinstance(value, dict) or not isinstance(value.get("status"), str)
                    or not isinstance(value.get("milestones"), list)
                    or any(level not in PROFIT_MILESTONES for level in value["milestones"])
@@ -735,6 +741,7 @@ def read_alert_state(path: Path) -> dict[str, Any]:
             or any(not isinstance(value, dict) or not isinstance(value.get("section"), str)
                    or not isinstance(value.get("text"), str) for value in state["pending"])):
         raise ValueError(f"{path} has an invalid alert-state format")
+    state.setdefault("core_winner_prices", {})
     return state
 
 
@@ -811,6 +818,7 @@ def send_notifications(topic: str, events: list[dict[str, str]]) -> bool:
 def portfolio_alerts(
     price_data: dict[str, pd.DataFrame],
     rows: list[dict[str, Any]] | None = None,
+    alert_state: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     alerts: list[dict[str, Any]] = []
     stock_scores = {
@@ -819,6 +827,10 @@ def portfolio_alerts(
         if row.get("asset_type", "Stock") == "Stock"
     }
     scan_rows = {row["ticker"]: row for row in rows or []}
+    core_winner_prices = (
+        alert_state.setdefault("core_winner_prices", {}) if alert_state is not None else {}
+    )
+    core_winners = {"ANF", "DAL", "GE", "CMC"}
     owned = set(portfolio_tickers())
     top_buys = sorted(
         (
@@ -912,13 +924,30 @@ def portfolio_alerts(
                 if current_price is not None and stop_loss is not None and current_price <= stop_loss:
                     trigger_status = "SELL (STOP-LOSS HIT)"
                 elif gain_pct is not None and entry_price is not None:
+                    holding_key = (
+                        f"{symbol}|{(holding.get('entry_date') or '').strip()}|"
+                        f"{entry_price}"
+                    )
+                    core_anchor = number(core_winner_prices.get(holding_key))
+                    core_winner = symbol in core_winners and (gain_pct > 60 or core_anchor is not None)
+                    if symbol in core_winners and gain_pct > 60 and core_anchor is None:
+                        core_anchor = current_price
+                        core_winner_prices[holding_key] = core_anchor
+                    if core_winner and (
+                        (current_price is not None and core_anchor is not None
+                         and current_price >= core_anchor * 1.25)
+                        or (rsi is not None and rsi > 78)
+                    ):
+                        trigger_status = "TRIM 50% (TAKE PROFIT)"
+                    elif core_winner:
+                        trigger_status = "HOLD (CORE WINNER)"
                     target_price = number(scan_row.get("target_price")) if scan_row else None
                     halfway_to_target = (
                         target_price is not None and target_price > entry_price
                         and current_price is not None
                         and current_price >= entry_price + (target_price - entry_price) * 0.5
                     )
-                    if (
+                    if trigger_status is None and (
                         current_price is not None
                         and (
                             current_price >= entry_price * 1.35
@@ -926,7 +955,7 @@ def portfolio_alerts(
                         )
                     ):
                         trigger_status = "TRIM 50% (TAKE PROFIT)"
-                    elif (
+                    elif trigger_status is None and (
                         (current_price is not None and current_price >= entry_price * 1.20)
                         or halfway_to_target
                     ):
@@ -1385,7 +1414,7 @@ def main() -> None:
                 row["rationale"] += f" {warning}."
         add_trade_context(row, price_data.get(row["ticker"]))
     signals = update_signals(signals, rows, price_data, datetime.now(timezone.utc).date().isoformat())
-    alerts = portfolio_alerts(price_data, rows)
+    alerts = portfolio_alerts(price_data, rows, alert_state)
     owned = {alert["ticker"] for alert in alerts}
     for row in rows:
         row["owned"] = row["ticker"] in owned
