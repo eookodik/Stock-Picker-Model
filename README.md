@@ -71,7 +71,8 @@ recovery. Previously priced `daily_scores.csv` decisions seed the first
 low-price scan; a ticker without a prior quote establishes a baseline.
 Missing quotes do not reset state. With no topic configured, scans update
 the baseline without queuing new alerts. Failed deliveries are warned about
-and queued in the state file for a later scan. ntfy.sh is a third-party
+and queued in the state file for a later scan. A timeout after ntfy accepts a
+message can still cause a repeat on retry. ntfy.sh is a third-party
 service and topic subscribers may see alert contents, including owned tickers.
 Use a private, hard-to-guess topic and understand its access controls before
 enabling this feature.
