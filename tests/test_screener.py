@@ -99,6 +99,99 @@ class ScreenerTests(unittest.TestCase):
         self.assertLessEqual(strong["trend_score"], 55)
         self.assertLessEqual(strong["risk_valuation_score"], 45)
         self.assertIsNone(strong["fundamentals_score"])
+        expected = (fund["Close"].iloc[-1] / fund["Close"].iloc[-64] - 1) * 100
+        self.assertAlmostEqual(strong["relative_to_spy_pct"], expected)
+        self.assertIsNone(missing["relative_to_spy_pct"])
+
+    def test_hot_sector_spotlight_ranks_all_members_and_uses_actual_leader(self):
+        names = ["CRWD", "PANW", "FTNT", "ZS", "NET", "OKTA", "S", "CHKP"]
+        rows = [
+            {"ticker": ticker, "asset_type": "Stock", "name": ticker + " Corp",
+             "price": 100, "score": 90 - index * 5 if ticker != "CHKP" else None,
+             "decision": "TOP BUY" if index == 0 else "BUY" if index == 1 else "WATCH",
+             "stop_loss": 90, "target_price": 130, "rationale": "Strong trend"}
+            for index, ticker in enumerate(names)
+        ]
+        rows += [
+            {"ticker": "BUG", "name": "Cyber ETF", "asset_type": "ETF",
+             "price": 50, "score": 80, "decision": "BUY", "relative_to_spy_pct": 12},
+            {"ticker": "IHAK", "name": "Security ETF", "asset_type": "ETF",
+             "price": 60, "score": 90, "decision": "TOP BUY", "relative_to_spy_pct": 10},
+            {"ticker": "XLE", "asset_type": "ETF", "price": 80, "score": 85,
+             "decision": "BUY", "relative_to_spy_pct": 11},
+        ]
+        sectors = {
+            "Cybersecurity": {"stocks": names, "etfs": ["BUG", "IHAK"]},
+            "Energy": {"stocks": [], "etfs": ["XLE"]},
+        }
+        section = "\n".join(screener.sector_spotlight(rows, sectors))
+        self.assertIn("Cybersecurity", section)
+        self.assertIn("BUG outperformed SPY by **+12.0 percentage points**", section)
+        for ticker in names:
+            self.assertIn(f"| {ticker} — {ticker} Corp |", section)
+        self.assertLess(section.index("| CRWD —"), section.index("| PANW —"))
+        self.assertLess(section.index("| PANW —"), section.index("| CHKP —"))
+        self.assertIn("+$30.00 (+30.0%)", section)
+        self.assertIn("-$10.00 (-10.0%)", section)
+        self.assertIn("**Stock candidates:** CRWD", section)
+        self.assertIn("PANW (PANW Corp, score 85, BUY)", section)
+        self.assertIn("**Diversified alternative:** IHAK", section)
+        for row in rows:
+            if row.get("asset_type") == "Stock":
+                row["decision"] = "WATCH"
+        self.assertIn("None currently rated TOP BUY or BUY",
+                      "\n".join(screener.sector_spotlight(rows, sectors)))
+        report = screener.render_readme([], [], [], sectors)
+        self.assertLess(report.index("Actionable Next Moves"), report.index("Hot Sector Spotlight"))
+        self.assertLess(report.index("Hot Sector Spotlight"), report.index("Section 1:"))
+
+        rows[-1]["relative_to_spy_pct"] = 20
+        self.assertIn("**Energy** leads", "\n".join(screener.sector_spotlight(rows, sectors)))
+        for row in rows:
+            if row.get("asset_type") == "ETF":
+                row["relative_to_spy_pct"] = -1
+        self.assertIn("No configured sector ETF", "\n".join(screener.sector_spotlight(rows, sectors)))
+
+    def test_buy_flips_are_detected_across_price_tiers(self):
+        state = alert_state()
+        rows = [{"ticker": "HIGH", "asset_type": "Stock", "price": 250, "decision": "WATCH"}]
+        self.assertEqual(screener.notification_events(rows, [], {}, [], [], state), [])
+        rows[0]["decision"] = "BUY"
+        events = screener.notification_events(rows, [], {}, [], [], state)
+        self.assertEqual(len(events), 1)
+        self.assertIn("HIGH: BUY", events[0]["text"])
+        self.assertEqual(screener.notification_events(rows, [], {}, [], [], state), [])
+
+    def test_main_generates_sector_spotlight_from_price_history(self):
+        names = ["CRWD", "PANW", "FTNT", "ZS", "NET", "OKTA", "S", "CHKP"]
+        config = {
+            "risk_style": "Balanced", "risk_profiles": {"Balanced": PROFILE},
+            "universe": names, "etfs": ["BUG"],
+            "spotlight_sectors": {"Cybersecurity": {"stocks": names, "etfs": ["BUG"]}},
+        }
+        data = {ticker: frame(30) for ticker in names + ["BUG"]}
+        data["SPY"] = frame(100)
+        data["SPY"]["Close"] = 100.0
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "config.json").write_text(json.dumps(config))
+            with patch.object(screener, "ROOT", root), \
+                 patch.object(screener, "CONFIG_PATH", root / "config.json"), \
+                 patch.object(screener, "RESULTS_DIR", root / "results"), \
+                 patch.object(screener, "README_PATH", root / "results" / "README.md"), \
+                 patch.object(screener, "CSV_PATH", root / "results" / "daily_scores.csv"), \
+                 patch.object(screener, "load_price_data", return_value=data), \
+                 patch.object(screener, "fundamentals_for", return_value=({"longName": "Example Company"}, None)), \
+                 patch.object(screener, "improving_quarterly_earnings", return_value=(None, "unavailable")), \
+                 patch.object(screener, "portfolio_tickers", return_value=[]), \
+                 patch.object(screener, "portfolio_alerts", return_value=[]):
+                screener.main()
+            report = (root / "results" / "README.md").read_text()
+            spotlight = report.split("## Hot Sector Spotlight", 1)[1].split("## Section 1:", 1)[0]
+            self.assertIn("**Cybersecurity** leads", spotlight)
+            self.assertIn("BUG outperformed SPY", spotlight)
+            for ticker in names:
+                self.assertIn(f"| {ticker} — Example Company |", spotlight)
 
     def test_portfolio_alerts(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -341,7 +434,8 @@ class ScreenerTests(unittest.TestCase):
 
     def test_requested_stocks_and_etfs_are_configured(self):
         config = json.loads(screener.CONFIG_PATH.read_text())
-        for ticker in ("ANF", "RUN", "NKE", "GAP", "AAL", "GE", "DAL", "CMC"):
+        for ticker in ("ANF", "RUN", "NKE", "GAP", "AAL", "GE", "DAL", "CMC",
+                       "CRWD", "PANW", "FTNT", "ZS", "NET", "OKTA", "S", "CHKP"):
             self.assertEqual(config["universe"].count(ticker), 1)
         for ticker in ("CIBR", "HACK", "BUG", "IHAK", "WCBR", "VGT", "PSWD"):
             self.assertEqual(config["etfs"].count(ticker), 1)
@@ -483,25 +577,23 @@ class ScreenerTests(unittest.TestCase):
                    "rotation": None}]
         state = alert_state()
         events = screener.notification_events(rows, alerts, {"NEW": "WATCH", "SAME": "BUY"}, before, after, state)
-        self.assertEqual(len(events), 3)
+        self.assertEqual(len(events), 2)
         self.assertTrue(any("OWN" in event["text"] and "SELL" in event["text"] for event in events))
-        self.assertTrue(any("OLD" in event["text"] and "TARGET HIT" in event["text"] for event in events))
+        self.assertFalse(any("OLD" in event["text"] for event in events))
         self.assertTrue(any("NEW" in event["text"] for event in events))
         self.assertEqual(screener.notification_events(rows, alerts, {}, after, after, state), [])
         with patch.object(screener, "urlopen") as post:
             screener.send_notifications("", events)
             post.assert_not_called()
             screener.send_notifications("test_topic", events + [
-                {"section": "📈 NEW LOW-PRICE BUY", "text": "NEXT: BUY at $10.00"}
+                {"section": "📈 NEW BUY", "text": "NEXT: BUY at $10.00"}
             ])
             request = post.call_args.args[0]
             self.assertEqual(request.full_url, "https://ntfy.sh/test_topic")
             self.assertEqual(request.get_method(), "POST")
-            self.assertIn(b"TARGET HIT", request.data)
             message = request.data.decode()
             self.assertIn("🚨 STOP-LOSS\n• OWN", message)
-            self.assertIn("\n\n🎯 TARGET HIT\n• Signal OLD", message)
-            self.assertIn("\n\n📈 NEW LOW-PRICE BUY\n• NEW", message)
+            self.assertIn("\n\n📈 NEW BUY\n• NEW", message)
             self.assertIn("\n\n• NEXT: BUY", message)
             with self.assertRaises(ValueError):
                 screener.send_notifications("../invalid", events)
@@ -513,12 +605,10 @@ class ScreenerTests(unittest.TestCase):
         alerts = [{"ticker": "OWN", "status": "ROTATE / REVIEW",
                    "rotation": "ROTATE / REVIEW: BUY", "details": "Price $7."}]
         events = screener.notification_events([], alerts, {}, before, after, alert_state())
-        self.assertEqual(len(events), 2)
-        self.assertTrue(any("ROTATE / REVIEW" in event["text"] for event in events))
-        self.assertTrue(any("STOPPED OUT" in event["text"] for event in events))
+        self.assertEqual(events, [])
         with patch.object(screener, "urlopen", side_effect=screener.URLError("offline")), \
              patch("builtins.print") as warning:
-            screener.send_notifications("test_topic", events)
+            screener.send_notifications("test_topic", [{"section": "🚨 STOP-LOSS", "text": "OWN: stop hit"}])
         self.assertIn("delivery failed", warning.call_args.args[0])
 
     def test_missing_previous_quote_is_not_a_buy_flip(self):
@@ -593,12 +683,19 @@ class ScreenerTests(unittest.TestCase):
     def test_failed_delivery_is_queued_and_retried_without_duplicate(self):
         config = {"risk_style": "Balanced", "risk_profiles": {"Balanced": PROFILE},
                   "universe": ["X"], "etfs": []}
-        alert = {"ticker": "OWN", "entry_price": 100, "status": "ROTATE / REVIEW",
-                 "gain_pct": -20, "ai_score": 40, "rotation": "ROTATE / REVIEW: BUY",
+        alert = {"ticker": "OWN", "entry_price": 100, "status": "SELL (STOP-LOSS HIT)",
+                 "gain_pct": -20, "ai_score": 40, "rotation": None,
                  "details": "Price $80."}
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "config.json").write_text(json.dumps(config))
+            (root / "results").mkdir()
+            old_state = alert_state()
+            old_state["pending"] = [
+                {"section": "🔄 ROTATE LAGGARD", "text": "OWN: ROTATE / REVIEW"},
+                {"section": "🚨 STOP-LOSS", "text": "Signal OLD: STOPPED OUT"},
+            ]
+            screener.write_alert_state(root / "results" / "alert_state.json", old_state)
             with patch.dict(screener.os.environ, {"NTFY_TOPIC": "test_topic"}), \
                  patch.object(screener, "ROOT", root), \
                  patch.object(screener, "CONFIG_PATH", root / "config.json"), \

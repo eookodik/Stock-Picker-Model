@@ -26,6 +26,16 @@ trend/momentum (55) and volatility/drawdown/liquidity (45) score, including
 comparison against SPY. Missing metrics earn no points. The report's "AI Score"
 is a deterministic rules-based score, not a trained AI model.
 
+The sector spotlight compares the configured sector ETFs against SPY over
+63 aligned trading sessions and selects the sector with the best positive
+outperformance, using its strongest ETF as proxy. Sector ETF and stock
+membership is defined in `config.json`; the broader Technology, Energy and
+Financial Services groups also use the stock's reported sector. The table
+includes unscored members and ranks scored members first. The verdict selects
+up to two BUY-rated stocks by score and the highest-scoring sector ETF; an
+ETF's displayed decision may indicate it is not currently a BUY. No spotlight
+is declared when no proxy beats SPY or data is unavailable.
+
 The report includes ATR-based risk tags, stops, and illustrative 3–6 month
 price scenarios. The targets are not forecasts or guarantees. Unknown data is
 identified explicitly; if all market data is unavailable the scan fails
@@ -60,15 +70,16 @@ maximum loss. An eligible laggard is marked ROTATE / REVIEW unless it has
 already hit its stop (`SELL (STOP-LOSS HIT)`).
 
 Optionally set the GitHub Actions secret `NTFY_TOPIC` to an ntfy.sh topic name
-to receive grouped notifications for owned stop-loss and rotation transitions,
-newly closed signals, and low-price stocks changing from a previously priced
-non-BUY to BUY. `results/alert_state.json` records prior statuses, decisions and
+to receive grouped notifications for owned stop-loss transitions, profit
+milestones, and stocks changing from a previously priced non-BUY to BUY at
+any price. Rotation and model-signal closures remain in the report, not push
+notifications. `results/alert_state.json` records prior statuses, decisions and
 profit milestones. Each of +20%, +35%, +75%, +150%, +250%, and +350% is
 alerted at most once per reference holding. On a first scan, or a jump across
 several milestones, only the highest reached milestone is sent and lower ones
 are marked as seen. Hard stops are alerted once per crossing and rearmed after
 recovery. Previously priced `daily_scores.csv` decisions seed the first
-low-price scan; a ticker without a prior quote establishes a baseline.
+stock scan; a ticker without a prior quote establishes a baseline.
 Missing quotes do not reset state. With no topic configured, scans update
 the baseline without queuing new alerts. Failed deliveries are warned about
 and queued in the state file for a later scan. A timeout after ntfy accepts a
