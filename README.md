@@ -14,8 +14,8 @@ python scripts/screener.py
 
 No budget inputs are needed. The configured risk profile determines the
 ATR stop-loss multiple. Add current holdings to
-`portfolio.csv`; the report flags positions as `HOLD` or `SELL` when the
-latest quote reaches the recorded stop loss.
+`portfolio.csv`; each scan checks their latest quotes against the recorded
+stop and entry prices.
 
 The scanner creates `results/README.md`, `results/daily_scores.csv`, and
 `results/signals_log.csv`.
@@ -47,19 +47,25 @@ and return relative to its recorded entry price. A rotation note is shown when
 the holding scores below 55 or trails the strongest BUY stock by more than 20
 points. It names a higher-scoring BUY when available and includes its
 target-to-stop ratio if those prices are available. The report never displays
-the portfolio CSV's share count.
+the portfolio CSV's share count. It also flags a hard stop when price is at or
+below the recorded stop, advises raising the stop to entry after a 20% gain or
+reaching halfway to the current scan target, and advises trimming half after a
+35% gain or RSI above 78 while up more than 25%. These are manual alerts, not
+brokerage orders; stop-loss notifications are marked urgent.
 
 The report leads with illustrative $340 and $330 starter/anchor scenarios.
 The low-price slot requires a BUY or TOP BUY, and the ETF slot requires TOP
 BUY; otherwise that slot remains cash. Stops can gap and do not guarantee a
 maximum loss. A holding that is down more than 25% with a score below 55 is
-marked ROTATE / REVIEW unless it has already hit its stop (SELL).
+marked ROTATE / REVIEW unless it has already hit its stop
+(`SELL (STOP-LOSS HIT)`).
 
 Optionally set the GitHub Actions secret `NTFY_TOPIC` to an ntfy.sh topic name
-to receive notifications for owned SELL or rotation alerts, newly closed
-signals, and low-price stocks changing from a previously priced non-BUY to
-BUY. The first scan has no prior BUY-flip baseline. Notification failures
-are logged as warnings; reports are still saved. ntfy.sh is a third-party
+to receive notifications for owned stop-loss, break-even, and profit-taking
+triggers, rotation alerts, newly closed signals, and low-price stocks changing
+from a previously priced non-BUY to BUY. The first scan has no prior BUY-flip
+baseline. Notification failures are logged as warnings; reports are still
+saved. ntfy.sh is a third-party
 service and topic subscribers may see alert contents, including owned tickers.
 Use a private, hard-to-guess topic and understand its access controls before
 enabling this feature.
