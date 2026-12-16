@@ -43,9 +43,9 @@ quotes leave signals active and performance unavailable; a missing target
 cannot trigger a target-hit status.
 
 Portfolio alerts show each held symbol's latest close, stop status, model score,
-and return relative to its recorded entry price. A rotation note is shown when
-the holding scores below 55 or trails the strongest BUY stock by more than 20
-points. It names a higher-scoring BUY when available and includes its
+and return relative to its recorded entry price. A rotation note is shown only
+when the holding is down more than 15% and scores below 55. It names a
+higher-scoring, unowned BUY stock when available and includes its
 target-to-stop ratio if those prices are available. The report never displays
 the portfolio CSV's share count. It also flags a hard stop when price is at or
 below the recorded stop, advises raising the stop to entry after a 20% gain or
@@ -56,16 +56,22 @@ brokerage orders; stop-loss notifications are marked urgent.
 The report leads with illustrative $340 and $330 starter/anchor scenarios.
 The low-price slot requires a BUY or TOP BUY, and the ETF slot requires TOP
 BUY; otherwise that slot remains cash. Stops can gap and do not guarantee a
-maximum loss. A holding that is down more than 25% with a score below 55 is
-marked ROTATE / REVIEW unless it has already hit its stop
-(`SELL (STOP-LOSS HIT)`).
+maximum loss. An eligible laggard is marked ROTATE / REVIEW unless it has
+already hit its stop (`SELL (STOP-LOSS HIT)`).
 
 Optionally set the GitHub Actions secret `NTFY_TOPIC` to an ntfy.sh topic name
-to receive notifications for owned stop-loss, break-even, and profit-taking
-triggers, rotation alerts, newly closed signals, and low-price stocks changing
-from a previously priced non-BUY to BUY. The first scan has no prior BUY-flip
-baseline. Notification failures are logged as warnings; reports are still
-saved. ntfy.sh is a third-party
+to receive grouped notifications for owned stop-loss and rotation transitions,
+newly closed signals, and low-price stocks changing from a previously priced
+non-BUY to BUY. `results/alert_state.json` records prior statuses, decisions and
+profit milestones. Each of +20%, +35%, +75%, +150%, +250%, and +350% is
+alerted at most once per reference holding. On a first scan, or a jump across
+several milestones, only the highest reached milestone is sent and lower ones
+are marked as seen. Hard stops are alerted once per crossing and rearmed after
+recovery. Previously priced `daily_scores.csv` decisions seed the first
+low-price scan; a ticker without a prior quote establishes a baseline.
+Missing quotes do not reset state. With no topic configured, scans update
+the baseline without queuing new alerts. Failed deliveries are warned about
+and queued in the state file for a later scan. ntfy.sh is a third-party
 service and topic subscribers may see alert contents, including owned tickers.
 Use a private, hard-to-guess topic and understand its access controls before
 enabling this feature.
