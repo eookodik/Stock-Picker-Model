@@ -406,13 +406,66 @@ class ScreenerTests(unittest.TestCase):
             with patch.object(screener, "PORTFOLIO_PATH", path):
                 alerts = screener.portfolio_alerts({"ANF": held}, rows)
         alert = alerts[0]
-        self.assertEqual(alert["status"], "TRIM 50% (TAKE PROFIT)")
+        self.assertEqual(alert["status"], "HOLD (CORE WINNER)")
         self.assertEqual(alert["ai_score"], 65)
         self.assertAlmostEqual(alert["gain_pct"], (185 / 79.655 - 1) * 100)
         self.assertIsNone(alert["rotation"])
         report = screener.render_readme([], alerts, [])
         self.assertIn("AI Score", report)
         self.assertNotIn("| Shares |", report)
+
+    def test_core_winners_hold_until_another_25_percent_or_overbought_rsi(self):
+        holdings = (
+            "ticker,entry_date,entry_price,shares,stop_loss,notes\n"
+            "ANF,2026-06-01,100,1,50,Reference holding\n"
+            "DAL,2026-06-01,100,1,50,Reference holding\n"
+            "GE,2026-06-01,100,1,50,Reference holding\n"
+            "CMC,2026-06-01,100,1,50,Reference holding\n"
+            "OTHER,2026-06-01,100,1,50,Reference holding\n"
+        )
+        tickers = ("ANF", "DAL", "GE", "CMC", "OTHER")
+        rows = [
+            {"ticker": ticker, "asset_type": "Stock", "score": 90,
+             "target_price": 200, "rsi": 50}
+            for ticker in tickers
+        ]
+        state = {"core_winner_prices": {}}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "portfolio.csv"
+            path.write_text(holdings)
+            with patch.object(screener, "PORTFOLIO_PATH", path):
+                initial_prices = {ticker: pd.DataFrame({"Close": [170.0]}) for ticker in tickers}
+                alerts = screener.portfolio_alerts(initial_prices, rows, state)
+                self.assertEqual(
+                    [alert["status"] for alert in alerts[:4]],
+                    ["HOLD (CORE WINNER)"] * 4,
+                )
+                self.assertEqual(alerts[4]["status"], "TRIM 50% (TAKE PROFIT)")
+
+                prices = {ticker: pd.DataFrame({"Close": [212.49]}) for ticker in tickers[:4]}
+                prices["OTHER"] = pd.DataFrame({"Close": [170.0]})
+                held = screener.portfolio_alerts(prices, rows, state)
+                self.assertEqual([alert["status"] for alert in held[:4]],
+                                 ["HOLD (CORE WINNER)"] * 4)
+                report = screener.render_readme([], held, [])
+                for ticker in tickers[:4]:
+                    self.assertIn(f"| {ticker} | HOLD (CORE WINNER) |", report)
+
+                prices["ANF"] = pd.DataFrame({"Close": [212.50]})
+                prices["DAL"] = pd.DataFrame({"Close": [171.0]})
+                by_ticker = {
+                    alert["ticker"]: alert
+                    for alert in screener.portfolio_alerts(prices, rows, state)
+                }
+                self.assertEqual(by_ticker["ANF"]["status"], "TRIM 50% (TAKE PROFIT)")
+                self.assertEqual(by_ticker["DAL"]["status"], "HOLD (CORE WINNER)")
+                rows[2]["rsi"] = 79
+                prices["GE"] = pd.DataFrame({"Close": [171.0]})
+                by_ticker = {
+                    alert["ticker"]: alert
+                    for alert in screener.portfolio_alerts(prices, rows, state)
+                }
+                self.assertEqual(by_ticker["GE"]["status"], "TRIM 50% (TAKE PROFIT)")
 
     def test_portfolio_below_55_rotates_even_when_gap_is_not_over_20(self):
         rows = [
