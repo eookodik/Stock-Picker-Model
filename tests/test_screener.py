@@ -20,6 +20,10 @@ def frame(price=30.0):
     return pd.DataFrame({"Close": close, "High": close + .2, "Low": close - .2, "Volume": 1_000_000.0})
 
 
+def alert_state():
+    return {"version": 1, "holdings": {}, "low_price": {}, "pending": []}
+
+
 @patch.dict(screener.os.environ, {"NTFY_TOPIC": ""})
 class ScreenerTests(unittest.TestCase):
     def test_turnaround_thresholds_volume_rsi_and_missing_data(self):
@@ -153,12 +157,12 @@ class ScreenerTests(unittest.TestCase):
         self.assertLess(report.index("Section 0: Actionable Next Moves"), report.index("Section 1:"))
         for status in screener.PORTFOLIO_TRIGGER_STATUSES:
             self.assertIn(status, report)
-        self.assertIn("Move the brokerage stop-loss to entry $100.00", report)
+        self.assertIn("moving the brokerage stop-loss to entry $100.00", report)
         self.assertIn("Sell half of the position to lock in gains", report)
 
-        events = screener.notification_events([], alerts, {}, [], [])
+        events = screener.notification_events([], alerts, {}, [], [], alert_state())
         for status in screener.PORTFOLIO_TRIGGER_STATUSES:
-            self.assertTrue(any(status in event for event in events))
+            self.assertTrue(any(status in event["text"] for event in events))
         with patch.object(screener, "urlopen") as post:
             screener.send_notifications("test_topic", events)
         request = post.call_args.args[0]
@@ -312,12 +316,9 @@ class ScreenerTests(unittest.TestCase):
         self.assertEqual(alert["status"], "TRIM 50% (TAKE PROFIT)")
         self.assertEqual(alert["ai_score"], 65)
         self.assertAlmostEqual(alert["gain_pct"], (185 / 79.655 - 1) * 100)
-        self.assertIn("ROTATE / REVIEW", alert["rotation"])
-        self.assertIn("BUY (Replacement Co., score 90)", alert["rotation"])
-        self.assertIn("3.00:1", alert["rotation"])
+        self.assertIsNone(alert["rotation"])
         report = screener.render_readme([], alerts, [])
         self.assertIn("AI Score", report)
-        self.assertIn("ROTATE / REVIEW", report)
         self.assertNotIn("| Shares |", report)
 
     def test_portfolio_below_55_rotates_even_when_gap_is_not_over_20(self):
@@ -332,9 +333,11 @@ class ScreenerTests(unittest.TestCase):
             path.write_text("ticker,entry_date,entry_price,shares,stop_loss,notes\nANF,2026-06-01,80,1,60,Reference\n")
             with patch.object(screener, "PORTFOLIO_PATH", path):
                 alerts = screener.portfolio_alerts(
-                    {"ANF": pd.DataFrame({"Close": [100.0]})}, rows
+                    {"ANF": pd.DataFrame({"Close": [67.0]})}, rows
                 )
         self.assertIn("ROTATE / REVIEW", alerts[0]["rotation"])
+        self.assertIn("BUY (Replacement, score 70)", alerts[0]["rotation"])
+        self.assertIn("2.00:1", alerts[0]["rotation"])
 
     def test_requested_stocks_and_etfs_are_configured(self):
         config = json.loads(screener.CONFIG_PATH.read_text())
@@ -348,25 +351,24 @@ class ScreenerTests(unittest.TestCase):
                "asset_type": "Stock", "price": 10, "target_price": None, "stop_loss": 9}
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "portfolio.csv"
-            path.write_text("ticker,entry_price,stop_loss\nHELD,100,90\n")
+            path.write_text("ticker,entry_price,stop_loss\nHELD,100,50\nTOP,10,5\nFUND,10,5\n")
             with patch.object(screener, "PORTFOLIO_PATH", path):
                 for score, expected in [(55, False), (54, True), (56, False), (None, False)]:
                     with self.subTest(score=score):
-                        rows = [{"ticker": "HELD", "score": score, "decision": "WATCH"}, buy]
-                        alert = screener.portfolio_alerts({"HELD": pd.DataFrame({"Close": [110]})}, rows)[0]
+                        rows = [{"ticker": "HELD", "score": score, "decision": "WATCH"}, buy,
+                                {"ticker": "FUND", "score": 99, "decision": "BUY", "asset_type": "Stock"},
+                                {"ticker": "NEXT", "score": 70, "decision": "BUY", "asset_type": "Stock"}]
+                        alert = screener.portfolio_alerts({"HELD": pd.DataFrame({"Close": [84]}),
+                                                           "TOP": frame(10), "FUND": frame(10)}, rows)[0]
                         self.assertEqual(alert["rotation"] is not None, expected)
                         if expected:
-                            self.assertIn("TOP", alert["rotation"])
+                            self.assertIn("NEXT", alert["rotation"])
+                            self.assertNotIn("TOP", alert["rotation"])
+                            self.assertNotIn("FUND", alert["rotation"])
                             self.assertIn("ratio unavailable", alert["rotation"])
-                stronger_buy = {**buy, "score": 76}
                 alert = screener.portfolio_alerts(
-                    {"HELD": pd.DataFrame({"Close": [110]})},
-                    [{"ticker": "HELD", "score": 55, "decision": "WATCH"}, stronger_buy]
-                )[0]
-                self.assertIn("ROTATE / REVIEW", alert["rotation"])
-                alert = screener.portfolio_alerts(
-                    {"HELD": pd.DataFrame({"Close": [110]})},
-                    [{"ticker": "HELD", "score": 54, "decision": "WATCH"}]
+                    {"HELD": pd.DataFrame({"Close": [84]}), "TOP": frame(10), "FUND": frame(10)},
+                    [{"ticker": "HELD", "score": 54, "decision": "WATCH"}, buy]
                 )[0]
                 self.assertIn("No higher-scoring BUY replacement", alert["rotation"])
 
@@ -379,7 +381,7 @@ class ScreenerTests(unittest.TestCase):
             (root / "config.json").write_text(json.dumps(config))
             (root / "portfolio.csv").write_text(
                 "ticker,entry_date,entry_price,shares,stop_loss,notes\n"
-                "HELD,2026-06-01,10,1,5,Reference unit\n"
+                "HELD,2026-06-01,40,1,5,Reference unit\n"
                 "CELH,2026-12-16,34.50,1,29.79,Reference holding\n"
                 "SCHD,2026-12-16,33.14,1,32.24,Reference holding\n"
             )
@@ -401,7 +403,7 @@ class ScreenerTests(unittest.TestCase):
                  patch.object(screener, "score_stock", side_effect=score):
                 screener.main()
             report = (root / "results" / "README.md").read_text()
-            self.assertIn("| HELD | TRIM 50% (TAKE PROFIT) | 40 |", report)
+            self.assertIn("| HELD | ROTATE / REVIEW | 40", report)
             self.assertIn("ROTATE / REVIEW: TOP", report)
             self.assertIn("CELH", download.call_args.args[0])
             self.assertIn("SCHD", download.call_args.args[0])
@@ -458,8 +460,9 @@ class ScreenerTests(unittest.TestCase):
             top = {"ticker": "BUY", "score": 80, "decision": "BUY",
                    "asset_type": "Stock", "price": 20, "stop_loss": 18, "target_price": 26}
             with patch.object(screener, "PORTFOLIO_PATH", path):
-                for price, score, expected in [(74, 54, "ROTATE / REVIEW"), (75, 54, "HOLD"),
-                                       (74, 55, "HOLD"), (49, 54, "SELL (STOP-LOSS HIT)")]:
+                for price, score, expected in [(84.99, 54, "ROTATE / REVIEW"), (85, 54, "HOLD"),
+                                       (84, 55, "HOLD"), (110, 40, "HOLD"),
+                                       (49, 54, "SELL (STOP-LOSS HIT)")]:
                     with self.subTest(price=price, score=score):
                         rows = [{"ticker": "X", "score": score, "decision": "WATCH"}, top]
                         alert = screener.portfolio_alerts({"X": pd.DataFrame({"Close": [price]})}, rows)[0]
@@ -478,19 +481,28 @@ class ScreenerTests(unittest.TestCase):
         ]
         alerts = [{"ticker": "OWN", "status": "SELL", "details": "Price $5.00.",
                    "rotation": None}]
-        events = screener.notification_events(rows, alerts, {"NEW": "WATCH", "SAME": "BUY"}, before, after)
+        state = alert_state()
+        events = screener.notification_events(rows, alerts, {"NEW": "WATCH", "SAME": "BUY"}, before, after, state)
         self.assertEqual(len(events), 3)
-        self.assertTrue(any("OWN" in event and "SELL" in event for event in events))
-        self.assertTrue(any("OLD" in event and "TARGET HIT" in event for event in events))
-        self.assertTrue(any("NEW" in event and "flipped" in event for event in events))
+        self.assertTrue(any("OWN" in event["text"] and "SELL" in event["text"] for event in events))
+        self.assertTrue(any("OLD" in event["text"] and "TARGET HIT" in event["text"] for event in events))
+        self.assertTrue(any("NEW" in event["text"] for event in events))
+        self.assertEqual(screener.notification_events(rows, alerts, {}, after, after, state), [])
         with patch.object(screener, "urlopen") as post:
             screener.send_notifications("", events)
             post.assert_not_called()
-            screener.send_notifications("test_topic", events)
+            screener.send_notifications("test_topic", events + [
+                {"section": "📈 NEW LOW-PRICE BUY", "text": "NEXT: BUY at $10.00"}
+            ])
             request = post.call_args.args[0]
             self.assertEqual(request.full_url, "https://ntfy.sh/test_topic")
             self.assertEqual(request.get_method(), "POST")
             self.assertIn(b"TARGET HIT", request.data)
+            message = request.data.decode()
+            self.assertIn("🚨 STOP-LOSS\n• OWN", message)
+            self.assertIn("\n\n🎯 TARGET HIT\n• Signal OLD", message)
+            self.assertIn("\n\n📈 NEW LOW-PRICE BUY\n• NEW", message)
+            self.assertIn("\n\n• NEXT: BUY", message)
             with self.assertRaises(ValueError):
                 screener.send_notifications("../invalid", events)
 
@@ -500,10 +512,10 @@ class ScreenerTests(unittest.TestCase):
         after = [{**before[0], "status": "STOPPED OUT", "current_price": "8"}]
         alerts = [{"ticker": "OWN", "status": "ROTATE / REVIEW",
                    "rotation": "ROTATE / REVIEW: BUY", "details": "Price $7."}]
-        events = screener.notification_events([], alerts, {}, before, after)
+        events = screener.notification_events([], alerts, {}, before, after, alert_state())
         self.assertEqual(len(events), 2)
-        self.assertTrue(any("ROTATE / REVIEW" in event for event in events))
-        self.assertTrue(any("STOPPED OUT" in event for event in events))
+        self.assertTrue(any("ROTATE / REVIEW" in event["text"] for event in events))
+        self.assertTrue(any("STOPPED OUT" in event["text"] for event in events))
         with patch.object(screener, "urlopen", side_effect=screener.URLError("offline")), \
              patch("builtins.print") as warning:
             screener.send_notifications("test_topic", events)
@@ -516,9 +528,101 @@ class ScreenerTests(unittest.TestCase):
             previous = screener.previous_decisions(path)
         rows = [{"ticker": ticker, "asset_type": "Stock", "price": 12, "decision": "BUY"}
                 for ticker in ("MISSING", "REAL")]
-        events = screener.notification_events(rows, [], previous, [], [])
+        events = screener.notification_events(rows, [], previous, [], [], alert_state())
         self.assertEqual(len(events), 1)
-        self.assertIn("REAL", events[0])
+        self.assertIn("REAL", events[0]["text"])
+
+    def test_milestones_are_once_per_level_even_after_dips_or_missing_quotes(self):
+        state = alert_state()
+
+        def scan(gain, status):
+            alert = {"ticker": "X", "entry_date": "2026-01-01", "entry_price": 100,
+                     "status": status, "gain_pct": gain, "details": "Price.", "rotation": None}
+            return screener.notification_events([], [alert], {}, [], [], state)
+
+        self.assertEqual(scan(10, "HOLD"), [])
+        self.assertIn("+20%", scan(20, "RAISE STOP TO BREAK-EVEN")[0]["text"])
+        self.assertEqual(scan(20, "RAISE STOP TO BREAK-EVEN"), [])
+        self.assertIn("+35%", scan(35, "TRIM 50% (TAKE PROFIT)")[0]["text"])
+        self.assertEqual(scan(None, "UNKNOWN"), [])
+        self.assertEqual(scan(35, "TRIM 50% (TAKE PROFIT)"), [])
+        self.assertIn("+150%", scan(160, "TRIM 50% (TAKE PROFIT)")[0]["text"])
+        self.assertEqual(scan(75, "TRIM 50% (TAKE PROFIT)"), [])
+        self.assertIn("+250%", scan(250, "TRIM 50% (TAKE PROFIT)")[0]["text"])
+        self.assertIn("+350%", scan(350, "TRIM 50% (TAKE PROFIT)")[0]["text"])
+        self.assertEqual(scan(360, "TRIM 50% (TAKE PROFIT)"), [])
+        self.assertEqual(state["holdings"]["X|2026-01-01|100"]["milestones"],
+                         list(screener.PROFIT_MILESTONES))
+
+    def test_initial_milestone_and_hard_stop_rearm(self):
+        state = alert_state()
+        alert = {"ticker": "X", "entry_price": 100, "gain_pct": 260,
+                 "status": "TRIM 50% (TAKE PROFIT)", "details": "Price.", "rotation": None}
+        events = screener.notification_events([], [alert], {}, [], [], state)
+        self.assertEqual(len(events), 1)
+        self.assertIn("+250%", events[0]["text"])
+        alert.update(status="SELL (STOP-LOSS HIT)", gain_pct=-20)
+        self.assertEqual(len(screener.notification_events([], [alert], {}, [], [], state)), 1)
+        self.assertEqual(screener.notification_events([], [alert], {}, [], [], state), [])
+        alert["status"] = "UNKNOWN"
+        self.assertEqual(screener.notification_events([], [alert], {}, [], [], state), [])
+        alert["status"] = "SELL (STOP-LOSS HIT)"
+        self.assertEqual(screener.notification_events([], [alert], {}, [], [], state), [])
+        alert.update(status="HOLD", gain_pct=-10)
+        screener.notification_events([], [alert], {}, [], [], state)
+        alert.update(status="SELL (STOP-LOSS HIT)", gain_pct=-20)
+        self.assertEqual(len(screener.notification_events([], [alert], {}, [], [], state)), 1)
+
+    def test_decisions_survive_missing_data_and_state_roundtrip(self):
+        state = alert_state()
+        row = {"ticker": "X", "asset_type": "Stock", "price": 20, "decision": "WATCH"}
+        self.assertEqual(screener.notification_events([row], [], {}, [], [], state), [])
+        row.update(price=None, decision="AVOID")
+        self.assertEqual(screener.notification_events([row], [], {}, [], [], state), [])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "alert_state.json"
+            screener.write_alert_state(path, state)
+            state = screener.read_alert_state(path)
+            row.update(price=20, decision="BUY")
+            self.assertEqual(len(screener.notification_events([row], [], {}, [], [], state)), 1)
+            self.assertEqual(screener.notification_events([row], [], {}, [], [], state), [])
+            path.write_text('{"version": 1, "holdings": {"X": {}}, "low_price": {}, "pending": []}')
+            with self.assertRaisesRegex(ValueError, "invalid alert-state"):
+                screener.read_alert_state(path)
+
+    def test_failed_delivery_is_queued_and_retried_without_duplicate(self):
+        config = {"risk_style": "Balanced", "risk_profiles": {"Balanced": PROFILE},
+                  "universe": ["X"], "etfs": []}
+        alert = {"ticker": "OWN", "entry_price": 100, "status": "ROTATE / REVIEW",
+                 "gain_pct": -20, "ai_score": 40, "rotation": "ROTATE / REVIEW: BUY",
+                 "details": "Price $80."}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "config.json").write_text(json.dumps(config))
+            with patch.dict(screener.os.environ, {"NTFY_TOPIC": "test_topic"}), \
+                 patch.object(screener, "ROOT", root), \
+                 patch.object(screener, "CONFIG_PATH", root / "config.json"), \
+                 patch.object(screener, "RESULTS_DIR", root / "results"), \
+                 patch.object(screener, "README_PATH", root / "results" / "README.md"), \
+                 patch.object(screener, "CSV_PATH", root / "results" / "daily_scores.csv"), \
+                 patch.object(screener, "portfolio_tickers", return_value=[]), \
+                 patch.object(screener, "load_price_data", return_value={"X": frame()}), \
+                 patch.object(screener, "fundamentals_for", return_value=({}, None)), \
+                 patch.object(screener, "improving_quarterly_earnings", return_value=(None, "unavailable")), \
+                 patch.object(screener, "portfolio_alerts", return_value=[alert]), \
+                 patch.object(screener, "urlopen") as post:
+                post.side_effect = screener.URLError("offline")
+                screener.main()
+                path = root / "results" / "alert_state.json"
+                self.assertEqual(len(screener.read_alert_state(path)["pending"]), 1)
+                post.side_effect = None
+                screener.main()
+                self.assertEqual(screener.read_alert_state(path)["pending"], [])
+                self.assertEqual(post.call_count, 2)
+                with patch("builtins.print") as output:
+                    screener.main()
+                self.assertEqual(post.call_count, 2)
+                output.assert_any_call("No new alert transitions")
 
 
 if __name__ == "__main__":
