@@ -44,9 +44,10 @@ cannot trigger a target-hit status.
 
 Portfolio alerts show each held symbol's latest close, stop status, model score,
 and return relative to its recorded entry price. A rotation note is shown when
-the holding scores below 60 or trails the strongest BUY stock by more than 15
-points; it includes the replacement's target-to-stop ratio. The report never
-displays the portfolio CSV's share count.
+the holding scores below 55 or trails the strongest BUY stock by more than 20
+points. It names a higher-scoring BUY when available and includes its
+target-to-stop ratio if those prices are available. The report never displays
+the portfolio CSV's share count.
 
 ## Scheduled scans
 

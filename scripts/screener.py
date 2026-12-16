@@ -689,10 +689,7 @@ def portfolio_alerts(
         (
             row for row in stock_scores.values()
             if row.get("decision") in ("BUY", "TOP BUY")
-            and row.get("price") is not None
-            and row.get("stop_loss") is not None
-            and row.get("target_price") is not None
-            and row["target_price"] > row["price"] > row["stop_loss"]
+            and number(row.get("score")) is not None
         ),
         key=lambda row: (-row["score"], row["ticker"]),
     )
@@ -746,26 +743,33 @@ def portfolio_alerts(
                 if gain_pct is not None:
                     detail_parts.append(f"return vs. ${entry_price:.3f} entry {gain_pct:+.1f}%")
                 rotate = None
-                if top_buys and ai_score is not None and (
-                    ai_score < 60 or top_buys[0]["score"] - ai_score > 15
+                if ai_score is not None and (
+                    ai_score < 55 or (top_buys and top_buys[0]["score"] - ai_score > 20)
                 ):
                     replacement = next(
-                        (candidate for candidate in top_buys if candidate["ticker"] != symbol),
+                        (candidate for candidate in top_buys
+                         if candidate["ticker"] != symbol and candidate["score"] > ai_score),
                         None,
                     )
                     if replacement is not None:
-                        entry = replacement["price"]
-                        upside = replacement["target_price"] - entry
-                        downside = entry - replacement["stop_loss"]
-                        ratio = upside / downside if downside > 0 else None
+                        entry = number(replacement.get("price"))
+                        target = number(replacement.get("target_price"))
+                        stop = number(replacement.get("stop_loss"))
+                        ratio = (
+                            (target - entry) / (entry - stop)
+                            if entry is not None and target is not None and stop is not None
+                            and target > entry > stop else None
+                        )
                         ratio_text = f"{ratio:.2f}:1" if ratio is not None else "unavailable"
                         rotate = (
-                            f"ROTATE / CONSIDER TRIMMING: {replacement['ticker']} "
+                            f"ROTATE / REVIEW: {replacement['ticker']} "
                             f"({replacement.get('name') or replacement['ticker']}, score "
                             f"{replacement['score']}) is a higher-scoring BUY; target/stop "
                             f"upside/downside ratio {ratio_text}."
                         )
-                        detail_parts.append(rotate)
+                    else:
+                        rotate = "ROTATE / REVIEW: No higher-scoring BUY replacement is available."
+                    detail_parts.append(rotate)
                 alerts.append({
                     "ticker": symbol,
                     "status": status,
@@ -1038,7 +1042,7 @@ def main() -> None:
                 row["rationale"] += f" {warning}."
         add_trade_context(row, price_data.get(row["ticker"]))
     signals = update_signals(signals, rows, price_data, datetime.now(timezone.utc).date().isoformat())
-    alerts = portfolio_alerts(price_data)
+    alerts = portfolio_alerts(price_data, rows)
     README_PATH.write_text(
         render_readme(rows, alerts, signals),
         encoding="utf-8",
