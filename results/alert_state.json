@@ -2,7 +2,7 @@
   "version": 1,
   "holdings": {
     "ANF|2026-06-01|79.66": {
-      "status": "TRIM 50% (TAKE PROFIT)",
+      "status": "HOLD (CORE WINNER)",
       "milestones": [
         20,
         35,
@@ -26,7 +26,7 @@
       "milestones": []
     },
     "GE|2026-06-01|74.42": {
-      "status": "TRIM 50% (TAKE PROFIT)",
+      "status": "HOLD (CORE WINNER)",
       "milestones": [
         20,
         35,
@@ -36,7 +36,7 @@
       ]
     },
     "DAL|2026-06-01|24.53": {
-      "status": "TRIM 50% (TAKE PROFIT)",
+      "status": "HOLD (CORE WINNER)",
       "milestones": [
         20,
         35,
@@ -45,7 +45,7 @@
       ]
     },
     "CMC|2026-06-01|31.67": {
-      "status": "TRIM 50% (TAKE PROFIT)",
+      "status": "HOLD (CORE WINNER)",
       "milestones": [
         20,
         35
@@ -120,9 +120,15 @@
     "FTNT": "TOP BUY",
     "ZS": "BUY",
     "NET": "WATCH",
-    "OKTA": "BUY",
+    "OKTA": "TOP BUY",
     "S": "WATCH",
     "CHKP": "BUY"
   },
-  "pending": []
+  "pending": [],
+  "core_winner_prices": {
+    "ANF|2026-06-01|79.66": 181.91000366210938,
+    "GE|2026-06-01|74.42": 323.4750061035156,
+    "DAL|2026-06-01|24.53": 79.6050033569336,
+    "CMC|2026-06-01|31.67": 53.54999923706055
+  }
 }
