@@ -6,10 +6,13 @@ from __future__ import annotations
 import csv
 import json
 import math
+import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.error import URLError
+from urllib.request import Request, urlopen
 
 import numpy as np
 import pandas as pd
@@ -675,6 +678,62 @@ def write_signals(path: Path, signals: list[dict[str, str]]) -> None:
     temporary.replace(path)
 
 
+def previous_decisions(path: Path) -> dict[str, str]:
+    if not path.exists():
+        return {}
+    with path.open(newline="", encoding="utf-8") as file:
+        reader = csv.DictReader(file)
+        if reader.fieldnames is None or not {"ticker", "decision"}.issubset(reader.fieldnames):
+            raise ValueError(f"{path} has an invalid scores header")
+        return {
+            row["ticker"]: row["decision"] for row in reader
+            if number(row.get("price")) is not None and number(row.get("price")) > 0
+        }
+
+
+def notification_events(
+    rows: list[dict[str, Any]], alerts: list[dict[str, Any]],
+    prior: dict[str, str], before: list[dict[str, str]], after: list[dict[str, str]],
+) -> list[str]:
+    events = []
+    for alert in alerts:
+        if alert["status"] == "SELL":
+            events.append(f"[OWNED] {alert['ticker']}: SELL — {alert['details'].split(' AI score ')[0]}")
+        if alert.get("rotation"):
+            events.append(f"[OWNED] {alert['ticker']}: {alert['rotation']}")
+    prior_signals = {
+        (s["ticker"], s["first_seen_date"], s["entry_price"]): s["status"]
+        for s in before
+    }
+    for signal in after:
+        key = (signal["ticker"], signal["first_seen_date"], signal["entry_price"])
+        if prior_signals.get(key) == ACTIVE and signal["status"] in TERMINAL_STATUSES:
+            events.append(f"Signal {signal['ticker']}: {signal['status']} at ${float(signal['current_price']):.2f}")
+    for row in rows:
+        price = number(row.get("price"))
+        if (row.get("asset_type") == "Stock" and price is not None and 5 <= price <= 50
+                and row.get("decision") in ("BUY", "TOP BUY")
+                and row["ticker"] in prior and prior[row["ticker"]] not in ("BUY", "TOP BUY")):
+            events.append(f"Low-price {row['ticker']}: flipped to {row['decision']} at ${price:.2f}")
+    return events
+
+
+def send_notifications(topic: str, events: list[str]) -> None:
+    if not topic or not events:
+        return
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", topic):
+        raise ValueError("NTFY_TOPIC must contain only letters, numbers, underscores or hyphens (1–64 characters)")
+    request = Request(
+        f"https://ntfy.sh/{topic}", data="\n".join(events).encode("utf-8"),
+        headers={"Content-Type": "text/plain; charset=utf-8"}, method="POST",
+    )
+    try:
+        with urlopen(request, timeout=15) as response:
+            response.read()
+    except (URLError, OSError) as exc:
+        print(f"Warning: ntfy notification delivery failed ({type(exc).__name__}).")
+
+
 def portfolio_alerts(
     price_data: dict[str, pd.DataFrame],
     rows: list[dict[str, Any]] | None = None,
@@ -739,6 +798,9 @@ def portfolio_alerts(
                     if current_price is not None and entry_price is not None and entry_price > 0
                     else None
                 )
+                if (status == "HOLD" and gain_pct is not None and gain_pct < -25
+                        and ai_score is not None and ai_score < 55):
+                    status = "ROTATE / REVIEW"
                 detail_parts = [details, f"AI score {ai_score}" if ai_score is not None else "AI score unavailable"]
                 if gain_pct is not None:
                     detail_parts.append(f"return vs. ${entry_price:.3f} entry {gain_pct:+.1f}%")
@@ -809,8 +871,9 @@ def report_row(row: dict[str, Any]) -> str:
         return str(value).replace("|", "\\|").replace("\n", " ")
 
     shares, profit, loss = example_math(row)
+    label = f"{'[OWNED] ' if row.get('owned') else ''}{safe(row['ticker'])} — {safe(row.get('name') or row['ticker'])}"
     return (
-        f"| {safe(row['ticker'])} — {safe(row.get('name') or row['ticker'])} | "
+        f"| **{label}** | "
         f"{safe(row.get('sector_category') or 'Unknown')} | "
         f"{row['score'] if row['score'] is not None else 'N/A'} | {row['decision']} | "
         f"{row['risk_level']} | {format_price(row['price'])} | {format_price(row.get('stop_loss'))} | "
@@ -846,7 +909,68 @@ def insight(row: dict[str, Any]) -> str:
                if target is not None else "An illustrative target is unavailable")
     risk = (f"the stop is {format_price(stop)} and risk is {row['risk_level']}"
             if stop is not None else "the stop and risk assessment may be unavailable")
-    return f"- **{row['ticker']} — {name}:** {business}. {drivers[0].upper() + drivers[1:]}. {outlook}; {risk}."
+    owned = "[OWNED] " if row.get("owned") else ""
+    return f"- **{owned}{row['ticker']} — {name}:** {business}. {drivers[0].upper() + drivers[1:]}. {outlook}; {risk}."
+
+
+def action_plan(rows: list[dict[str, Any]], alerts: list[dict[str, Any]]) -> list[str]:
+    def rank(row: dict[str, Any]) -> tuple[float, str]:
+        return (-(number(row.get("score")) or 0), row["ticker"])
+
+    def example(row: dict[str, Any], dollars: int) -> str:
+        entry = number(row.get("price"))
+        stop = number(row.get("stop_loss"))
+        target = number(row.get("target_price"))
+        if entry is None or entry <= 0 or stop is None or target is None or not 0 < stop < entry < target:
+            return f"{row['ticker']}: entry, stop or target unavailable; no trade estimate."
+        shares = math.floor(dollars / entry * 10_000) / 10_000
+        prefix = "[OWNED] " if row.get("owned") else ""
+        unit_shares, unit_gain, unit_loss = example_math(row)
+        return (
+            f"{prefix}{row['ticker']} — {row.get('name') or row['ticker']}; "
+            f"entry ${entry:.2f}, stop ${stop:.2f}, target ${target:.2f}; "
+            f"~${dollars} ({shares:.4f} shares): +${shares * (target-entry):.2f} target / "
+            f"-${shares * (entry-stop):.2f} stop; $100 ({unit_shares} shares): "
+            f"{unit_gain} / {unit_loss}."
+        )
+
+    stock = sorted((r for r in rows if r.get("asset_type") == "Stock"
+                    and number(r.get("price")) is not None and 5 <= r["price"] <= 50
+                    and r.get("decision") in ("BUY", "TOP BUY")), key=rank)
+    etfs = sorted((r for r in rows if r.get("asset_type") == "ETF"
+                   and r.get("decision") == "TOP BUY"), key=rank)
+    watch = sorted((r for r in rows if r.get("asset_type") == "Stock"
+                    and r.get("decision") == "WATCH" and number(r.get("score")) is not None), key=rank)
+    watch_text = (
+        f"Watch {'[OWNED] ' if watch[0].get('owned') else ''}{watch[0]['ticker']} (score {watch[0]['score']}); needs BUY signal"
+        + (" and overextension to clear" if (watch[0].get("rsi") is not None
+             and watch[0]["rsi"] > 78) or (watch[0].get("sma50_distance_pct") is not None
+             and watch[0]["sma50_distance_pct"] > 18) else "") + "."
+        if watch else "No WATCH stock available."
+    )
+    winners = [a["ticker"] for a in alerts if a["status"] == "HOLD"
+               and a.get("gain_pct") is not None and a["gain_pct"] > 0]
+    rotations = [a["ticker"] for a in alerts if a["status"] == "ROTATE / REVIEW"
+                 or a.get("rotation")]
+    sells = [a["ticker"] for a in alerts if a["status"] == "SELL"]
+    owned_text = (
+        f" [OWNED] HOLD winners: {', '.join(winners) or 'none'};"
+        f" ROTATE / REVIEW: {', '.join(rotations) or 'none'};"
+        f" SELL: {', '.join(sells) or 'none'}."
+    )
+    return [
+        "## Step 1 → Step 2 → Step 3 Action Plan",
+        "",
+        "| Step | Illustrative action |",
+        "| --- | --- |",
+        f"| 1. Low-price BUY | {example(stock[0], 340) if stock else 'No qualifying low-price BUY; keep this slot in cash.'} |",
+        f"| 2. ETF TOP BUY | {example(etfs[0], 330) if etfs else 'No ETF TOP BUY; keep this slot in cash.'} |",
+        f"| 3. Watchlist & owned holdings | {watch_text}{owned_text} |",
+        "",
+        "Illustrative scenarios only, not orders or guaranteed returns; stops can slip or gap. "
+        "Slot shares are rounded down to four decimals and ignore fees.",
+        "",
+    ]
 
 
 def render_readme(
@@ -868,6 +992,7 @@ def render_readme(
             "> **Market data unavailable:** no symbols could be priced. The scores and signals below do not represent a completed market scan.",
             "",
         ])
+    lines.extend(action_plan(rows, alerts))
     sections = [
         ("Section 1: Low-Price High-Growth ($5 – $50 / share) — 3–6 Month Turnaround & Breakout Picks",
          [row for row in rows if row.get("asset_type", "Stock") == "Stock" and row.get("price") is not None and 5 <= row["price"] <= 50]),
@@ -1008,6 +1133,8 @@ def main() -> None:
         raise ValueError(f"Tickers cannot be both stocks and ETFs: {', '.join(sorted(overlap))}")
     signals_path = RESULTS_DIR / "signals_log.csv"
     signals = read_signals(signals_path)
+    before_signals = [signal.copy() for signal in signals]
+    prior = previous_decisions(CSV_PATH)
     tracked = [signal["ticker"] for signal in signals if signal["status"] == ACTIVE]
     price_data = load_price_data(list(dict.fromkeys(stocks + etfs + tracked + ["SPY"])))
     if not any(
@@ -1043,12 +1170,17 @@ def main() -> None:
         add_trade_context(row, price_data.get(row["ticker"]))
     signals = update_signals(signals, rows, price_data, datetime.now(timezone.utc).date().isoformat())
     alerts = portfolio_alerts(price_data, rows)
+    owned = {alert["ticker"] for alert in alerts}
+    for row in rows:
+        row["owned"] = row["ticker"] in owned
+    events = notification_events(rows, alerts, prior, before_signals, signals)
     README_PATH.write_text(
         render_readme(rows, alerts, signals),
         encoding="utf-8",
     )
     write_csv(rows)
     write_signals(signals_path, signals)
+    send_notifications(os.environ.get("NTFY_TOPIC", ""), events)
     print(f"Wrote {README_PATH.relative_to(ROOT)} and {CSV_PATH.relative_to(ROOT)}")
 
 

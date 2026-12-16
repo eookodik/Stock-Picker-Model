@@ -49,6 +49,21 @@ points. It names a higher-scoring BUY when available and includes its
 target-to-stop ratio if those prices are available. The report never displays
 the portfolio CSV's share count.
 
+The report leads with illustrative $340 and $330 starter/anchor scenarios.
+The low-price slot requires a BUY or TOP BUY, and the ETF slot requires TOP
+BUY; otherwise that slot remains cash. Stops can gap and do not guarantee a
+maximum loss. A holding that is down more than 25% with a score below 55 is
+marked ROTATE / REVIEW unless it has already hit its stop (SELL).
+
+Optionally set the GitHub Actions secret `NTFY_TOPIC` to an ntfy.sh topic name
+to receive notifications for owned SELL or rotation alerts, newly closed
+signals, and low-price stocks changing from a previously priced non-BUY to
+BUY. The first scan has no prior BUY-flip baseline. Notification failures
+are logged as warnings; reports are still saved. ntfy.sh is a third-party
+service and topic subscribers may see alert contents, including owned tickers.
+Use a private, hard-to-guess topic and understand its access controls before
+enabling this feature.
+
 ## Scheduled scans
 
 `.github/workflows/daily_scan.yml` runs on changes to `main` outside `results/`,

@@ -20,6 +20,7 @@ def frame(price=30.0):
     return pd.DataFrame({"Close": close, "High": close + .2, "Low": close - .2, "Volume": 1_000_000.0})
 
 
+@patch.dict(screener.os.environ, {"NTFY_TOPIC": ""})
 class ScreenerTests(unittest.TestCase):
     def test_turnaround_thresholds_volume_rsi_and_missing_data(self):
         data = frame()
@@ -341,7 +342,7 @@ class ScreenerTests(unittest.TestCase):
         with screener.PORTFOLIO_PATH.open(newline="") as file:
             rows = {row["ticker"]: row for row in csv.DictReader(file)}
         expected = {
-            "ANF": ("79.66", "165.00"), "RUN": ("10.86", "5.80"),
+            "ANF": ("79.66", "165.48"), "RUN": ("10.86", "5.80"),
             "NKE": ("79.43", "30.00"), "GAP": ("21.65", "18.00"),
             "AAL": ("11.54", "10.50"), "GE": ("74.42", "295.00"),
             "DAL": ("24.53", "72.00"), "CMC": ("31.67", "48.00"),
@@ -350,7 +351,103 @@ class ScreenerTests(unittest.TestCase):
             row = rows[ticker]
             self.assertEqual((row["entry_price"], row["stop_loss"]), (cost, stop))
             self.assertEqual((row["entry_date"], row["shares"], row["notes"]),
-                             ("2026-06-01", "1", "Reference unit"))
+                             ("2026-06-01", "1", "Reference holding"))
+
+    def test_action_plan_ranks_and_marks_owned(self):
+        def candidate(ticker, kind, score, decision, price, owned=False):
+            return {"ticker": ticker, "name": ticker + " Inc", "asset_type": kind,
+                    "score": score, "decision": decision, "price": price,
+                    "stop_loss": price * .9, "target_price": price * 1.3,
+                    "risk_level": "High", "sector_category": "Tech", "owned": owned,
+                    "rationale": "price is above its average", "notes": ""}
+        rows = [candidate("LOW", "Stock", 80, "BUY", 20, True),
+                candidate("GIANT", "Stock", 99, "TOP BUY", 300),
+                candidate("ETF", "ETF", 90, "TOP BUY", 100),
+                candidate("WATCH", "Stock", 69, "WATCH", 15)]
+        alerts = [{"ticker": "LOW", "status": "HOLD", "gain_pct": 5, "rotation": None,
+                   "ai_score": 80, "details": "Latest price $20."}]
+        report = screener.render_readme(rows, alerts, [])
+        self.assertLess(report.index("Action Plan"), report.index("Section 1:"))
+        self.assertIn("entry $20.00, stop $18.00, target $26.00", report)
+        self.assertIn("~$340 (17.0000 shares): +$102.00 target / -$34.00 stop", report)
+        self.assertIn("$100 (5.0000 shares): +$30.00 (+30.0%) / -$10.00 (-10.0%)", report)
+        self.assertIn("~$330 (3.3000 shares): +$99.00 target / -$33.00 stop", report)
+        self.assertIn("**[OWNED] LOW — LOW Inc**", report)
+        self.assertIn("Watch WATCH", report)
+        self.assertIn("HOLD winners: LOW", report)
+        self.assertNotIn("GIANT — GIANT Inc; entry", report)
+        empty = "\n".join(screener.action_plan([], []))
+        self.assertIn("No qualifying low-price BUY", empty)
+        self.assertIn("No ETF TOP BUY", empty)
+
+    def test_laggard_status_boundaries_and_sell_precedence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "portfolio.csv"
+            path.write_text("ticker,entry_price,stop_loss\nX,100,50\n")
+            top = {"ticker": "BUY", "score": 80, "decision": "BUY",
+                   "asset_type": "Stock", "price": 20, "stop_loss": 18, "target_price": 26}
+            with patch.object(screener, "PORTFOLIO_PATH", path):
+                for price, score, expected in [(74, 54, "ROTATE / REVIEW"), (75, 54, "HOLD"),
+                                               (74, 55, "HOLD"), (49, 54, "SELL")]:
+                    with self.subTest(price=price, score=score):
+                        rows = [{"ticker": "X", "score": score, "decision": "WATCH"}, top]
+                        alert = screener.portfolio_alerts({"X": pd.DataFrame({"Close": [price]})}, rows)[0]
+                        self.assertEqual(alert["status"], expected)
+                        if expected == "ROTATE / REVIEW":
+                            self.assertIn("BUY", alert["rotation"])
+
+    def test_notifications_detect_only_transitions_and_post(self):
+        before = [{"ticker": "OLD", "first_seen_date": "2026-01-01", "entry_price": "10",
+                   "status": screener.ACTIVE}]
+        after = [{**before[0], "status": "TARGET HIT", "current_price": "14"}]
+        rows = [
+            {"ticker": "NEW", "asset_type": "Stock", "price": 20, "decision": "BUY"},
+            {"ticker": "SAME", "asset_type": "Stock", "price": 20, "decision": "BUY"},
+            {"ticker": "FIRST", "asset_type": "Stock", "price": 20, "decision": "BUY"},
+        ]
+        alerts = [{"ticker": "OWN", "status": "SELL", "details": "Price $5.00.",
+                   "rotation": None}]
+        events = screener.notification_events(rows, alerts, {"NEW": "WATCH", "SAME": "BUY"}, before, after)
+        self.assertEqual(len(events), 3)
+        self.assertTrue(any("OWN" in event and "SELL" in event for event in events))
+        self.assertTrue(any("OLD" in event and "TARGET HIT" in event for event in events))
+        self.assertTrue(any("NEW" in event and "flipped" in event for event in events))
+        with patch.object(screener, "urlopen") as post:
+            screener.send_notifications("", events)
+            post.assert_not_called()
+            screener.send_notifications("test_topic", events)
+            request = post.call_args.args[0]
+            self.assertEqual(request.full_url, "https://ntfy.sh/test_topic")
+            self.assertEqual(request.get_method(), "POST")
+            self.assertIn(b"TARGET HIT", request.data)
+            with self.assertRaises(ValueError):
+                screener.send_notifications("../invalid", events)
+
+    def test_notification_covers_rotate_and_stop_and_delivery_failure(self):
+        before = [{"ticker": "OLD", "first_seen_date": "2026-01-01",
+                   "entry_price": "10", "status": screener.ACTIVE}]
+        after = [{**before[0], "status": "STOPPED OUT", "current_price": "8"}]
+        alerts = [{"ticker": "OWN", "status": "ROTATE / REVIEW",
+                   "rotation": "ROTATE / REVIEW: BUY", "details": "Price $7."}]
+        events = screener.notification_events([], alerts, {}, before, after)
+        self.assertEqual(len(events), 2)
+        self.assertTrue(any("ROTATE / REVIEW" in event for event in events))
+        self.assertTrue(any("STOPPED OUT" in event for event in events))
+        with patch.object(screener, "urlopen", side_effect=screener.URLError("offline")), \
+             patch("builtins.print") as warning:
+            screener.send_notifications("test_topic", events)
+        self.assertIn("delivery failed", warning.call_args.args[0])
+
+    def test_missing_previous_quote_is_not_a_buy_flip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "scores.csv"
+            path.write_text("ticker,decision,price\nMISSING,AVOID,\nREAL,WATCH,10\n")
+            previous = screener.previous_decisions(path)
+        rows = [{"ticker": ticker, "asset_type": "Stock", "price": 12, "decision": "BUY"}
+                for ticker in ("MISSING", "REAL")]
+        events = screener.notification_events(rows, [], previous, [], [])
+        self.assertEqual(len(events), 1)
+        self.assertIn("REAL", events[0])
 
 
 if __name__ == "__main__":
