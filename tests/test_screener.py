@@ -249,17 +249,17 @@ class ScreenerTests(unittest.TestCase):
         self.assertEqual(alert["status"], "HOLD")
         self.assertEqual(alert["ai_score"], 65)
         self.assertAlmostEqual(alert["gain_pct"], (185 / 79.655 - 1) * 100)
-        self.assertIn("ROTATE / CONSIDER TRIMMING", alert["rotation"])
+        self.assertIn("ROTATE / REVIEW", alert["rotation"])
         self.assertIn("BUY (Replacement Co., score 90)", alert["rotation"])
         self.assertIn("3.00:1", alert["rotation"])
         report = screener.render_readme([], alerts, [])
         self.assertIn("AI Score", report)
-        self.assertIn("ROTATE / CONSIDER TRIMMING", report)
+        self.assertIn("ROTATE / REVIEW", report)
         self.assertNotIn("| Shares |", report)
 
-    def test_portfolio_below_60_rotates_even_when_gap_is_not_over_15(self):
+    def test_portfolio_below_55_rotates_even_when_gap_is_not_over_20(self):
         rows = [
-            {"ticker": "ANF", "asset_type": "Stock", "score": 58, "decision": "WATCH"},
+            {"ticker": "ANF", "asset_type": "Stock", "score": 54, "decision": "WATCH"},
             {"ticker": "BUY", "asset_type": "Stock", "name": "Replacement",
              "score": 70, "decision": "BUY", "price": 40.0,
              "stop_loss": 38.0, "target_price": 44.0},
@@ -271,13 +271,86 @@ class ScreenerTests(unittest.TestCase):
                 alerts = screener.portfolio_alerts(
                     {"ANF": pd.DataFrame({"Close": [100.0]})}, rows
                 )
-        self.assertIn("ROTATE / CONSIDER TRIMMING", alerts[0]["rotation"])
+        self.assertIn("ROTATE / REVIEW", alerts[0]["rotation"])
 
     def test_requested_stocks_and_etfs_are_configured(self):
         config = json.loads(screener.CONFIG_PATH.read_text())
-        self.assertIn("ANF", config["universe"])
+        for ticker in ("ANF", "RUN", "NKE", "GAP", "AAL", "GE", "DAL", "CMC"):
+            self.assertEqual(config["universe"].count(ticker), 1)
         for ticker in ("CIBR", "HACK", "BUG", "IHAK", "WCBR", "VGT", "PSWD"):
-            self.assertIn(ticker, config["etfs"])
+            self.assertEqual(config["etfs"].count(ticker), 1)
+
+    def test_rotation_boundaries_and_no_higher_buy(self):
+        buy = {"ticker": "TOP", "score": 75, "decision": "TOP BUY",
+               "asset_type": "Stock", "price": 10, "target_price": None, "stop_loss": 9}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "portfolio.csv"
+            path.write_text("ticker,entry_price,stop_loss\nHELD,100,90\n")
+            with patch.object(screener, "PORTFOLIO_PATH", path):
+                for score, expected in [(55, False), (54, True), (56, False), (None, False)]:
+                    with self.subTest(score=score):
+                        rows = [{"ticker": "HELD", "score": score, "decision": "WATCH"}, buy]
+                        alert = screener.portfolio_alerts({"HELD": pd.DataFrame({"Close": [110]})}, rows)[0]
+                        self.assertEqual(alert["rotation"] is not None, expected)
+                        if expected:
+                            self.assertIn("TOP", alert["rotation"])
+                            self.assertIn("ratio unavailable", alert["rotation"])
+                stronger_buy = {**buy, "score": 76}
+                alert = screener.portfolio_alerts(
+                    {"HELD": pd.DataFrame({"Close": [110]})},
+                    [{"ticker": "HELD", "score": 55, "decision": "WATCH"}, stronger_buy]
+                )[0]
+                self.assertIn("ROTATE / REVIEW", alert["rotation"])
+                alert = screener.portfolio_alerts(
+                    {"HELD": pd.DataFrame({"Close": [110]})},
+                    [{"ticker": "HELD", "score": 54, "decision": "WATCH"}]
+                )[0]
+                self.assertIn("No higher-scoring BUY replacement", alert["rotation"])
+
+    def test_main_passes_scores_to_portfolio_report(self):
+        config = {"risk_style": "Balanced", "risk_profiles": {"Balanced": PROFILE},
+                  "universe": ["HELD", "TOP"], "etfs": []}
+        data = {"HELD": frame(30), "TOP": frame(40)}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "config.json").write_text(json.dumps(config))
+            (root / "portfolio.csv").write_text(
+                "ticker,entry_date,entry_price,shares,stop_loss,notes\n"
+                "HELD,2026-06-01,10,1,5,Reference unit\n"
+            )
+            def score(symbol, _frame, _profile):
+                return {"ticker": symbol, "asset_type": "Stock", "name": symbol,
+                        "sector_category": "Tech", "score": 40 if symbol == "HELD" else 85,
+                        "price": 30 if symbol == "HELD" else 40, "stop_loss": 25,
+                        "target_price": 50, "rsi": 50, "sma50_distance_pct": 0,
+                        "tier": "Tier 1", "notes": "", "rationale": "Test"}
+            with patch.object(screener, "ROOT", root), \
+                 patch.object(screener, "CONFIG_PATH", root / "config.json"), \
+                 patch.object(screener, "PORTFOLIO_PATH", root / "portfolio.csv"), \
+                 patch.object(screener, "RESULTS_DIR", root / "results"), \
+                 patch.object(screener, "README_PATH", root / "results" / "README.md"), \
+                 patch.object(screener, "CSV_PATH", root / "results" / "daily_scores.csv"), \
+                 patch.object(screener, "load_price_data", return_value=data), \
+                 patch.object(screener, "score_stock", side_effect=score):
+                screener.main()
+            report = (root / "results" / "README.md").read_text()
+            self.assertIn("| HELD | HOLD | 40 |", report)
+            self.assertIn("ROTATE / REVIEW: TOP", report)
+
+    def test_reference_portfolio_rows(self):
+        with screener.PORTFOLIO_PATH.open(newline="") as file:
+            rows = {row["ticker"]: row for row in csv.DictReader(file)}
+        expected = {
+            "ANF": ("79.66", "165.00"), "RUN": ("10.86", "5.80"),
+            "NKE": ("79.43", "30.00"), "GAP": ("21.65", "18.00"),
+            "AAL": ("11.54", "10.50"), "GE": ("74.42", "295.00"),
+            "DAL": ("24.53", "72.00"), "CMC": ("31.67", "48.00"),
+        }
+        for ticker, (cost, stop) in expected.items():
+            row = rows[ticker]
+            self.assertEqual((row["entry_price"], row["stop_loss"]), (cost, stop))
+            self.assertEqual((row["entry_date"], row["shares"], row["notes"]),
+                             ("2026-06-01", "1", "Reference unit"))
 
 
 if __name__ == "__main__":

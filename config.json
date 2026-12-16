@@ -27,7 +27,8 @@
     "HIMS", "PATH", "U", "PINS", "ROKU", "PLTR", "SHOP", "AMD", "UBER",
     "XYZ", "COIN", "CELH", "DKNG", "ARM", "WPM", "NEM", "ETN", "ANET",
     "NVDA", "MSFT", "AAPL", "META", "AMZN", "GOOGL", "TSLA", "LLY",
-    "AVGO", "COST", "NFLX", "UNH", "ANF"
+    "AVGO", "COST", "NFLX", "UNH", "ANF", "RUN", "NKE", "GAP",
+    "AAL", "GE", "DAL", "CMC"
   ],
   "etfs": [
     "VOO", "QQQ", "SCHD", "IWM", "SMH", "XLK", "XLE", "XLF",

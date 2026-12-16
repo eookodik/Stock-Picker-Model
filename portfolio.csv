@@ -1,2 +1,9 @@
 ticker,entry_date,entry_price,shares,stop_loss,notes
-ANF,2026-06-01,79.655,1,165.00,Reference unit
+ANF,2026-06-01,79.66,1,165.00,Reference unit
+RUN,2026-06-01,10.86,1,5.80,Reference unit
+NKE,2026-06-01,79.43,1,30.00,Reference unit
+GAP,2026-06-01,21.65,1,18.00,Reference unit
+AAL,2026-06-01,11.54,1,10.50,Reference unit
+GE,2026-06-01,74.42,1,295.00,Reference unit
+DAL,2026-06-01,24.53,1,72.00,Reference unit
+CMC,2026-06-01,31.67,1,48.00,Reference unit
