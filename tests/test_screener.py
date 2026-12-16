@@ -102,7 +102,69 @@ class ScreenerTests(unittest.TestCase):
             path.write_text("ticker,stop_loss\nFUND,200\nFUND,\nFUND,1\n")
             with patch.object(screener, "PORTFOLIO_PATH", path):
                 alerts = screener.portfolio_alerts({"FUND": frame(100)})
-        self.assertEqual([row["status"] for row in alerts], ["SELL", "UNKNOWN", "HOLD"])
+        self.assertEqual(
+            [row["status"] for row in alerts],
+            ["SELL (STOP-LOSS HIT)", "UNKNOWN", "HOLD"],
+        )
+
+    def test_portfolio_tiered_triggers_are_reported_and_notified(self):
+        holdings = (
+            "ticker,entry_price,stop_loss\n"
+            "HARD,100,90\n"
+            "GAIN,100,90\n"
+            "HALFWAY,100,90\n"
+            "TARGET,100,90\n"
+            "RSI,100,90\n"
+            "RSI_EDGE,100,90\n"
+            "GAIN_EDGE,100,90\n"
+        )
+        prices = {
+            "HARD": 90, "GAIN": 120, "HALFWAY": 115, "TARGET": 135,
+            "RSI": 126, "RSI_EDGE": 125, "GAIN_EDGE": 125,
+        }
+        rows = [
+            {"ticker": "HARD", "asset_type": "Stock", "rsi": 90},
+            {"ticker": "GAIN", "asset_type": "Stock", "target_price": 150, "rsi": 50},
+            {"ticker": "HALFWAY", "asset_type": "Stock", "target_price": 130, "rsi": 50},
+            {"ticker": "TARGET", "asset_type": "Stock", "target_price": 150, "rsi": 50},
+            {"ticker": "RSI", "asset_type": "Stock", "target_price": 150, "rsi": 79},
+            {"ticker": "RSI_EDGE", "asset_type": "Stock", "target_price": 180, "rsi": 78},
+            {"ticker": "GAIN_EDGE", "asset_type": "Stock", "target_price": 180, "rsi": 79},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "portfolio.csv"
+            path.write_text(holdings)
+            with patch.object(screener, "PORTFOLIO_PATH", path):
+                alerts = screener.portfolio_alerts(
+                    {ticker: pd.DataFrame({"Close": [price]}) for ticker, price in prices.items()},
+                    rows,
+                )
+
+        by_ticker = {alert["ticker"]: alert for alert in alerts}
+        self.assertEqual(by_ticker["HARD"]["status"], "SELL (STOP-LOSS HIT)")
+        self.assertEqual(by_ticker["GAIN"]["status"], "RAISE STOP TO BREAK-EVEN")
+        self.assertEqual(by_ticker["HALFWAY"]["status"], "RAISE STOP TO BREAK-EVEN")
+        self.assertEqual(by_ticker["TARGET"]["status"], "TRIM 50% (TAKE PROFIT)")
+        self.assertEqual(by_ticker["RSI"]["status"], "TRIM 50% (TAKE PROFIT)")
+        self.assertEqual(by_ticker["RSI_EDGE"]["status"], "RAISE STOP TO BREAK-EVEN")
+        self.assertEqual(by_ticker["GAIN_EDGE"]["status"], "RAISE STOP TO BREAK-EVEN")
+
+        report = screener.render_readme([], alerts, [])
+        self.assertLess(report.index("Section 0: Actionable Next Moves"), report.index("Section 1:"))
+        for status in screener.PORTFOLIO_TRIGGER_STATUSES:
+            self.assertIn(status, report)
+        self.assertIn("Move the brokerage stop-loss to entry $100.00", report)
+        self.assertIn("Sell half of the position to lock in gains", report)
+
+        events = screener.notification_events([], alerts, {}, [], [])
+        for status in screener.PORTFOLIO_TRIGGER_STATUSES:
+            self.assertTrue(any(status in event for event in events))
+        with patch.object(screener, "urlopen") as post:
+            screener.send_notifications("test_topic", events)
+        request = post.call_args.args[0]
+        self.assertEqual(request.get_header("Priority"), "urgent")
+        for status in screener.PORTFOLIO_TRIGGER_STATUSES:
+            self.assertIn(status.encode(), request.data)
 
     def test_main_generates_all_sections_without_arguments(self):
         config = {"risk_style": "Balanced", "risk_profiles": {"Balanced": PROFILE},
@@ -247,7 +309,7 @@ class ScreenerTests(unittest.TestCase):
             with patch.object(screener, "PORTFOLIO_PATH", path):
                 alerts = screener.portfolio_alerts({"ANF": held}, rows)
         alert = alerts[0]
-        self.assertEqual(alert["status"], "HOLD")
+        self.assertEqual(alert["status"], "TRIM 50% (TAKE PROFIT)")
         self.assertEqual(alert["ai_score"], 65)
         self.assertAlmostEqual(alert["gain_pct"], (185 / 79.655 - 1) * 100)
         self.assertIn("ROTATE / REVIEW", alert["rotation"])
@@ -318,6 +380,8 @@ class ScreenerTests(unittest.TestCase):
             (root / "portfolio.csv").write_text(
                 "ticker,entry_date,entry_price,shares,stop_loss,notes\n"
                 "HELD,2026-06-01,10,1,5,Reference unit\n"
+                "CELH,2026-12-16,34.50,1,29.79,Reference holding\n"
+                "SCHD,2026-12-16,33.14,1,32.24,Reference holding\n"
             )
             def score(symbol, _frame, _profile):
                 return {"ticker": symbol, "asset_type": "Stock", "name": symbol,
@@ -331,12 +395,16 @@ class ScreenerTests(unittest.TestCase):
                  patch.object(screener, "RESULTS_DIR", root / "results"), \
                  patch.object(screener, "README_PATH", root / "results" / "README.md"), \
                  patch.object(screener, "CSV_PATH", root / "results" / "daily_scores.csv"), \
-                 patch.object(screener, "load_price_data", return_value=data), \
+                 patch.object(screener, "load_price_data", return_value={
+                     **data, "CELH": frame(40), "SCHD": frame(33.14)
+                 }) as download, \
                  patch.object(screener, "score_stock", side_effect=score):
                 screener.main()
             report = (root / "results" / "README.md").read_text()
-            self.assertIn("| HELD | HOLD | 40 |", report)
+            self.assertIn("| HELD | TRIM 50% (TAKE PROFIT) | 40 |", report)
             self.assertIn("ROTATE / REVIEW: TOP", report)
+            self.assertIn("CELH", download.call_args.args[0])
+            self.assertIn("SCHD", download.call_args.args[0])
 
     def test_reference_portfolio_rows(self):
         with screener.PORTFOLIO_PATH.open(newline="") as file:
@@ -346,12 +414,15 @@ class ScreenerTests(unittest.TestCase):
             "NKE": ("79.43", "30.00"), "GAP": ("21.65", "18.00"),
             "AAL": ("11.54", "10.50"), "GE": ("74.42", "295.00"),
             "DAL": ("24.53", "72.00"), "CMC": ("31.67", "48.00"),
+            "CELH": ("34.50", "29.79"), "SCHD": ("33.14", "32.24"),
         }
+        self.assertEqual(set(rows), set(expected))
         for ticker, (cost, stop) in expected.items():
             row = rows[ticker]
             self.assertEqual((row["entry_price"], row["stop_loss"]), (cost, stop))
+            expected_date = "2026-12-16" if ticker in ("CELH", "SCHD") else "2026-06-01"
             self.assertEqual((row["entry_date"], row["shares"], row["notes"]),
-                             ("2026-06-01", "1", "Reference holding"))
+                             (expected_date, "1", "Reference holding"))
 
     def test_action_plan_ranks_and_marks_owned(self):
         def candidate(ticker, kind, score, decision, price, owned=False):
@@ -388,7 +459,7 @@ class ScreenerTests(unittest.TestCase):
                    "asset_type": "Stock", "price": 20, "stop_loss": 18, "target_price": 26}
             with patch.object(screener, "PORTFOLIO_PATH", path):
                 for price, score, expected in [(74, 54, "ROTATE / REVIEW"), (75, 54, "HOLD"),
-                                               (74, 55, "HOLD"), (49, 54, "SELL")]:
+                                       (74, 55, "HOLD"), (49, 54, "SELL (STOP-LOSS HIT)")]:
                     with self.subTest(price=price, score=score):
                         rows = [{"ticker": "X", "score": score, "decision": "WATCH"}, top]
                         alert = screener.portfolio_alerts({"X": pd.DataFrame({"Close": [price]})}, rows)[0]

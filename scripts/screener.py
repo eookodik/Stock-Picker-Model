@@ -691,13 +691,43 @@ def previous_decisions(path: Path) -> dict[str, str]:
         }
 
 
+def portfolio_tickers() -> list[str]:
+    if not PORTFOLIO_PATH.exists():
+        return []
+    try:
+        with PORTFOLIO_PATH.open(newline="", encoding="utf-8") as file:
+            reader = csv.DictReader(file)
+            if not reader.fieldnames or "ticker" not in reader.fieldnames:
+                print(f"Warning: {PORTFOLIO_PATH} has no ticker column.")
+                return []
+            return list(dict.fromkeys(
+                symbol for row in reader
+                if (symbol := (row.get("ticker") or "").strip().upper())
+            ))
+    except (OSError, csv.Error) as exc:
+        print(f"Warning: could not read {PORTFOLIO_PATH}: {exc}")
+        return []
+
+
+PORTFOLIO_TRIGGER_STATUSES = (
+    "SELL (STOP-LOSS HIT)",
+    "RAISE STOP TO BREAK-EVEN",
+    "TRIM 50% (TAKE PROFIT)",
+)
+
+
 def notification_events(
     rows: list[dict[str, Any]], alerts: list[dict[str, Any]],
     prior: dict[str, str], before: list[dict[str, str]], after: list[dict[str, str]],
 ) -> list[str]:
     events = []
     for alert in alerts:
-        if alert["status"] == "SELL":
+        if alert["status"] in PORTFOLIO_TRIGGER_STATUSES:
+            events.append(
+                f"[OWNED] {alert['ticker']}: {alert['status']} — "
+                f"{alert['details'].split(' AI score ')[0]}"
+            )
+        elif alert["status"] == "SELL":
             events.append(f"[OWNED] {alert['ticker']}: SELL — {alert['details'].split(' AI score ')[0]}")
         if alert.get("rotation"):
             events.append(f"[OWNED] {alert['ticker']}: {alert['rotation']}")
@@ -727,6 +757,8 @@ def send_notifications(topic: str, events: list[str]) -> None:
         f"https://ntfy.sh/{topic}", data="\n".join(events).encode("utf-8"),
         headers={"Content-Type": "text/plain; charset=utf-8"}, method="POST",
     )
+    if any("SELL (STOP-LOSS HIT)" in event for event in events):
+        request.add_header("Priority", "urgent")
     try:
         with urlopen(request, timeout=15) as response:
             response.read()
@@ -744,6 +776,7 @@ def portfolio_alerts(
         for row in rows or []
         if row.get("asset_type", "Stock") == "Stock"
     }
+    scan_rows = {row["ticker"]: row for row in rows or []}
     top_buys = sorted(
         (
             row for row in stock_scores.values()
@@ -764,19 +797,14 @@ def portfolio_alerts(
                 stop_loss = number(holding.get("stop_loss"))
                 entry_price = number(holding.get("entry_price"))
                 stock = stock_scores.get(symbol)
+                scan_row = scan_rows.get(symbol)
                 ai_score = stock.get("score") if stock else None
                 frame = price_data.get(symbol)
-                current_price: float | None = None
-                if frame is not None:
-                    close = get_column(frame, "Close")
-                    if close is not None and not close.dropna().empty:
-                        current_price = float(close.dropna().iloc[-1])
+                current_price = latest_price(frame)
                 if current_price is None:
                     try:
                         quote = yf.Ticker(symbol).history(period="5d", auto_adjust=True)
-                        close = get_column(quote, "Close") if not quote.empty else None
-                        if close is not None and not close.dropna().empty:
-                            current_price = float(close.dropna().iloc[-1])
+                        current_price = latest_price(quote)
                     except Exception:
                         current_price = None
                 if current_price is None:
@@ -798,6 +826,11 @@ def portfolio_alerts(
                     if current_price is not None and entry_price is not None and entry_price > 0
                     else None
                 )
+                rsi = number(scan_row.get("rsi")) if scan_row else None
+                if rsi is None and frame is not None:
+                    close = get_column(frame, "Close")
+                    if close is not None:
+                        rsi = calc_rsi(close.dropna())
                 if (status == "HOLD" and gain_pct is not None and gain_pct < -25
                         and ai_score is not None and ai_score < 55):
                     status = "ROTATE / REVIEW"
@@ -832,6 +865,37 @@ def portfolio_alerts(
                     else:
                         rotate = "ROTATE / REVIEW: No higher-scoring BUY replacement is available."
                     detail_parts.append(rotate)
+                trigger_status = None
+                if current_price is not None and stop_loss is not None and current_price <= stop_loss:
+                    trigger_status = "SELL (STOP-LOSS HIT)"
+                elif gain_pct is not None and entry_price is not None:
+                    target_price = number(scan_row.get("target_price")) if scan_row else None
+                    halfway_to_target = (
+                        target_price is not None and target_price > entry_price
+                        and current_price is not None
+                        and current_price >= entry_price + (target_price - entry_price) * 0.5
+                    )
+                    if (
+                        current_price is not None
+                        and (
+                            current_price >= entry_price * 1.35
+                            or (rsi is not None and rsi > 78 and current_price > entry_price * 1.25)
+                        )
+                    ):
+                        trigger_status = "TRIM 50% (TAKE PROFIT)"
+                    elif (
+                        (current_price is not None and current_price >= entry_price * 1.20)
+                        or halfway_to_target
+                    ):
+                        trigger_status = "RAISE STOP TO BREAK-EVEN"
+                if trigger_status:
+                    status = trigger_status
+                    if trigger_status == "SELL (STOP-LOSS HIT)":
+                        detail_parts.insert(0, f"URGENT: Price ${current_price:.2f} is at/below stop ${stop_loss:.2f}.")
+                    elif trigger_status == "RAISE STOP TO BREAK-EVEN":
+                        detail_parts.insert(0, f"Move the brokerage stop-loss to entry ${entry_price:.2f} to lock in a risk-free trade.")
+                    else:
+                        detail_parts.insert(0, "Sell half of the position to lock in gains and let the rest ride.")
                 alerts.append({
                     "ticker": symbol,
                     "status": status,
@@ -952,14 +1016,22 @@ def action_plan(rows: list[dict[str, Any]], alerts: list[dict[str, Any]]) -> lis
                and a.get("gain_pct") is not None and a["gain_pct"] > 0]
     rotations = [a["ticker"] for a in alerts if a["status"] == "ROTATE / REVIEW"
                  or a.get("rotation")]
-    sells = [a["ticker"] for a in alerts if a["status"] == "SELL"]
+    sells = [a["ticker"] for a in alerts
+             if a["status"] in ("SELL", "SELL (STOP-LOSS HIT)")]
+    trigger_actions = [
+        f"[OWNED] {alert['ticker']}: {alert['status']} — "
+        f"{alert['details'].split(' AI score ')[0]}"
+        for alert in alerts if alert["status"] in PORTFOLIO_TRIGGER_STATUSES
+    ]
     owned_text = (
         f" [OWNED] HOLD winners: {', '.join(winners) or 'none'};"
         f" ROTATE / REVIEW: {', '.join(rotations) or 'none'};"
         f" SELL: {', '.join(sells) or 'none'}."
     )
-    return [
-        "## Step 1 → Step 2 → Step 3 Action Plan",
+    actions = [
+        "## Section 0: Actionable Next Moves",
+        "",
+        "### Step 1 → Step 2 → Step 3 Action Plan",
         "",
         "| Step | Illustrative action |",
         "| --- | --- |",
@@ -971,6 +1043,9 @@ def action_plan(rows: list[dict[str, Any]], alerts: list[dict[str, Any]]) -> lis
         "Slot shares are rounded down to four decimals and ignore fees.",
         "",
     ]
+    if trigger_actions:
+        actions.extend(["**Holding exit/trim triggers:**", *[f"- {action}" for action in trigger_actions], ""])
+    return actions
 
 
 def render_readme(
@@ -1043,7 +1118,7 @@ def render_readme(
             )
     else:
         lines.append("No BUY signals logged yet.")
-    lines.extend(["", "### Manual Portfolio HOLD / SELL Alerts", ""])
+    lines.extend(["", "### Portfolio HOLD / SELL / PROFIT-TAKING Alerts", ""])
     if alerts:
         lines.extend([
             "| Ticker | Alert | AI Score | Return vs. Entry | Latest Price / Stop | Rotation Alert |",
@@ -1136,7 +1211,9 @@ def main() -> None:
     before_signals = [signal.copy() for signal in signals]
     prior = previous_decisions(CSV_PATH)
     tracked = [signal["ticker"] for signal in signals if signal["status"] == ACTIVE]
-    price_data = load_price_data(list(dict.fromkeys(stocks + etfs + tracked + ["SPY"])))
+    price_data = load_price_data(
+        list(dict.fromkeys(stocks + etfs + tracked + portfolio_tickers() + ["SPY"]))
+    )
     if not any(
         (close := get_column(price_data[symbol], "Close")) is not None
         and not close.dropna().empty
