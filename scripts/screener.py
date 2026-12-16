@@ -526,6 +526,7 @@ def score_etf(
         "price": price,
         "tier": "ETF",
         "rsi": rsi,
+        "relative_to_spy_pct": relative,
         "sma50_distance_pct": (price / sma50 - 1) * 100 if sma50 else None,
         "stop_loss": stop_loss,
         "recommendation": "BUY" if score >= 65 else "WATCH / HOLD" if score >= 50 else "AVOID",
@@ -758,8 +759,6 @@ def notification_events(
             continue
         if status in ("SELL", "SELL (STOP-LOSS HIT)") and previous.get("status") not in ("SELL", "SELL (STOP-LOSS HIT)"):
             events.append({"section": "🚨 STOP-LOSS", "text": f"{ticker}: {status} — {alert['details'].split(' AI score ')[0]}"})
-        elif status == "ROTATE / REVIEW" and previous.get("status") != status:
-            events.append({"section": "🔄 ROTATE LAGGARD", "text": f"{ticker}: {alert.get('rotation') or status}"})
         milestones = previous.get("milestones", [])
         gain = number(alert.get("gain_pct"))
         eligible = [level for level in PROFIT_MILESTONES if gain is not None and gain + 1e-9 >= level]
@@ -771,24 +770,15 @@ def notification_events(
                            "text": f"{ticker}: +{milestone}% milestone — {action} (current {gain:+.1f}%)"})
             milestones = sorted(set(milestones) | set(eligible))
         state["holdings"][key] = {"status": status, "milestones": milestones}
-    prior_signals = {
-        (s["ticker"], s["first_seen_date"], s["entry_price"]): s["status"]
-        for s in before
-    }
-    for signal in after:
-        key = (signal["ticker"], signal["first_seen_date"], signal["entry_price"])
-        if prior_signals.get(key) == ACTIVE and signal["status"] in TERMINAL_STATUSES:
-            section = "🚨 STOP-LOSS" if signal["status"] == "STOPPED OUT" else "🎯 TARGET HIT"
-            events.append({"section": section, "text": f"Signal {signal['ticker']}: {signal['status']} at ${float(signal['current_price']):.2f}"})
     for row in rows:
         price = number(row.get("price"))
-        if (row.get("asset_type") != "Stock" or price is None or not 5 <= price <= 50
+        if (row.get("asset_type") != "Stock" or price is None or price <= 0
                 or row.get("decision") not in ("BUY", "TOP BUY", "WATCH", "AVOID")):
             continue
         previous = state["low_price"].get(row["ticker"], prior.get(row["ticker"]))
         decision = row.get("decision")
         if decision in ("BUY", "TOP BUY") and previous is not None and previous not in ("BUY", "TOP BUY"):
-            events.append({"section": "📈 NEW LOW-PRICE BUY",
+            events.append({"section": "📈 NEW BUY",
                            "text": f"{row['ticker']}: {decision} at ${price:.2f}"})
         state["low_price"][row["ticker"]] = decision
     return events
@@ -1103,10 +1093,96 @@ def action_plan(rows: list[dict[str, Any]], alerts: list[dict[str, Any]]) -> lis
     return actions
 
 
+def sector_spotlight(
+    rows: list[dict[str, Any]], sectors: dict[str, Any],
+) -> list[str]:
+    lines = ["## Hot Sector Spotlight & Leaders to Invest In", ""]
+    etfs = {row["ticker"]: row for row in rows if row.get("asset_type") == "ETF"}
+    candidates = []
+    for sector, definition in sectors.items():
+        for ticker in definition["etfs"]:
+            row = etfs.get(ticker)
+            relative = number(row.get("relative_to_spy_pct")) if row else None
+            if relative is not None and relative > 0:
+                candidates.append((relative, sector, ticker))
+    if not candidates:
+        return lines + [
+            "No configured sector ETF has sufficient data to show positive 3-month outperformance versus SPY.",
+            "",
+        ]
+
+    relative, sector, proxy = sorted(candidates, key=lambda item: (-item[0], item[1], item[2]))[0]
+    definition = sectors[sector]
+    lines.extend([
+        f"**{sector}** leads the configured sectors: {proxy} outperformed SPY by "
+        f"**{relative:+.1f} percentage points** over 63 trading sessions.",
+        "",
+        "| Ticker — Company | Price | AI Score | Decision | Entry | Stop-Loss | 3–6 Month Target | $100 Target Profit | $100 Stop Loss | Setup Rationale |",
+        "| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | --- |",
+    ])
+    stock_symbols = set(definition.get("stocks", []))
+    categories = set(definition.get("categories", []))
+    leaders = [
+        row for row in rows
+        if row.get("asset_type", "Stock") == "Stock"
+        and (row["ticker"] in stock_symbols or row.get("sector_category") in categories)
+    ]
+    leaders.sort(key=lambda row: (
+        -(number(row.get("score")) if number(row.get("score")) is not None else -1),
+        row["ticker"],
+    ))
+    for row in leaders:
+        _, profit, loss = example_math(row)
+        name = str(row.get("name") or row["ticker"]).replace("|", "\\|").replace("\n", " ")
+        rationale = str(row.get("score_rationale") or row.get("rationale") or row.get("notes")
+                        or "Scoring details unavailable").replace("|", "\\|").replace("\n", " ")
+        score = number(row.get("score"))
+        score_text = f"{score:g}" if score is not None else "N/A"
+        lines.append(
+            f"| {row['ticker']} — {name} | {format_price(number(row.get('price')))} | "
+            f"{score_text} | {row.get('decision', 'AVOID')} | {format_price(number(row.get('price')))} | "
+            f"{format_price(number(row.get('stop_loss')))} | {format_price(number(row.get('target_price')))} | "
+            f"{profit} | {loss} | {rationale} |"
+        )
+    if not leaders:
+        lines.append("| No tracked stocks in this sector | | | | | | | | | |")
+    lines.extend(["", "### Which Ones to Invest In", ""])
+    buys = [row for row in leaders if row.get("decision") in ("TOP BUY", "BUY")
+            and number(row.get("score")) is not None and number(row.get("price")) is not None]
+    if buys:
+        names = ", ".join(
+            f"{row['ticker']} ({row.get('name') or row['ticker']}, score {row['score']}, {row['decision']})"
+            for row in buys[:2]
+        )
+        lines.append(
+            f"**Stock candidates:** {names}. These are the highest-scoring eligible BUY-rated "
+            "stocks in the tracked sector; see their setup rationale above. "
+            "Tied scores are ordered by ticker."
+        )
+    else:
+        lines.append("**Stock candidates:** None currently rated TOP BUY or BUY; wait for a qualifying setup.")
+    sector_funds = [
+        etfs[ticker] for ticker in definition["etfs"]
+        if ticker in etfs and number(etfs[ticker].get("score")) is not None
+        and number(etfs[ticker].get("price")) is not None
+    ]
+    sector_funds.sort(key=lambda row: (-number(row["score"]), row["ticker"]))
+    if sector_funds:
+        fund = sector_funds[0]
+        lines.append(
+            f"**Diversified alternative:** {fund['ticker']} ({fund.get('name') or fund['ticker']}), "
+            f"the highest-scoring configured sector ETF (score {fund['score']}, {fund['decision']})."
+        )
+    else:
+        lines.append("**Diversified alternative:** No scored sector ETF is available.")
+    return lines + [""]
+
+
 def render_readme(
     rows: list[dict[str, Any]],
     alerts: list[dict[str, Any]],
     signals: list[dict[str, str]],
+    sectors: dict[str, Any] | None = None,
 ) -> str:
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     lines = [
@@ -1123,6 +1199,7 @@ def render_readme(
             "",
         ])
     lines.extend(action_plan(rows, alerts))
+    lines.extend(sector_spotlight(rows, sectors or {}))
     sections = [
         ("Section 1: Low-Price High-Growth ($5 – $50 / share) — 3–6 Month Turnaround & Breakout Picks",
          [row for row in rows if row.get("asset_type", "Stock") == "Stock" and row.get("price") is not None and 5 <= row["price"] <= 50]),
@@ -1264,6 +1341,11 @@ def main() -> None:
     signals_path = RESULTS_DIR / "signals_log.csv"
     alert_state_path = RESULTS_DIR / "alert_state.json"
     alert_state = read_alert_state(alert_state_path)
+    alert_state["pending"] = [
+        event for event in alert_state["pending"]
+        if event["section"] in ("🚨 STOP-LOSS", "💰 PROFIT MILESTONE", "📈 NEW LOW-PRICE BUY", "📈 NEW BUY")
+        and not event["text"].startswith("Signal ")
+    ]
     signals = read_signals(signals_path)
     before_signals = [signal.copy() for signal in signals]
     prior = previous_decisions(CSV_PATH)
@@ -1309,7 +1391,7 @@ def main() -> None:
         row["owned"] = row["ticker"] in owned
     events = notification_events(rows, alerts, prior, before_signals, signals, alert_state)
     README_PATH.write_text(
-        render_readme(rows, alerts, signals),
+        render_readme(rows, alerts, signals, config.get("spotlight_sectors", {})),
         encoding="utf-8",
     )
     write_csv(rows)

@@ -28,11 +28,41 @@
     "XYZ", "COIN", "CELH", "DKNG", "ARM", "WPM", "NEM", "ETN", "ANET",
     "NVDA", "MSFT", "AAPL", "META", "AMZN", "GOOGL", "TSLA", "LLY",
     "AVGO", "COST", "NFLX", "UNH", "ANF", "RUN", "NKE", "GAP",
-    "AAL", "GE", "DAL", "CMC"
+    "AAL", "GE", "DAL", "CMC", "CRWD", "PANW", "FTNT", "ZS",
+    "NET", "OKTA", "S", "CHKP"
   ],
   "etfs": [
     "VOO", "QQQ", "SCHD", "IWM", "SMH", "XLK", "XLE", "XLF",
     "SLV", "GLD", "ICLN", "ARKK", "CIBR", "HACK", "BUG", "IHAK",
     "WCBR", "VGT", "PSWD"
-  ]
+  ],
+  "spotlight_sectors": {
+    "Cybersecurity": {
+      "etfs": ["CIBR", "HACK", "BUG", "IHAK", "WCBR", "PSWD"],
+      "stocks": ["CRWD", "PANW", "FTNT", "ZS", "NET", "OKTA", "S", "CHKP"]
+    },
+    "Technology": {
+      "etfs": ["XLK", "VGT"],
+      "stocks": [],
+      "categories": ["Technology"]
+    },
+    "Semiconductors": {
+      "etfs": ["SMH"],
+      "stocks": ["AMD", "ARM", "NVDA", "AVGO"]
+    },
+    "Energy": {
+      "etfs": ["XLE"],
+      "stocks": [],
+      "categories": ["Energy"]
+    },
+    "Financial Services": {
+      "etfs": ["XLF"],
+      "stocks": [],
+      "categories": ["Financial Services"]
+    },
+    "Clean Energy": {
+      "etfs": ["ICLN"],
+      "stocks": ["PLUG"]
+    }
+  }
 }
