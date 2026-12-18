@@ -1,6 +1,6 @@
 # Daily Quant Stock Scan
 
-Generated: 2026-12-17 22:05 UTC
+Generated: 2026-12-18 14:16 UTC
 
 > Rule-based screening for research, not personalized financial advice. Prices may be delayed; stops and targets are estimates, not guarantees. Verify data independently.
 
@@ -10,7 +10,7 @@ Generated: 2026-12-17 22:05 UTC
 
 | Step | Illustrative action |
 | --- | --- |
-| 1. Low-price BUY | [OWNED] CELH — Celsius Holdings, Inc.; entry $34.58, stop $30.30, target $48.41; ~$340 (9.8322 shares): +$136.00 target / -$42.04 stop; $100 (2.8918 shares): +$40.00 (+40.0%) / -$12.36 (-12.4%). |
+| 1. Low-price BUY | [OWNED] CELH — Celsius Holdings, Inc.; entry $34.58, stop $30.30, target $48.41; ~$340 (9.8322 shares): +$136.00 target / -$42.05 stop; $100 (2.8918 shares): +$40.00 (+40.0%) / -$12.37 (-12.4%). |
 | 2. ETF TOP BUY | BUG — Global X Cybersecurity ETF; entry $56.64, stop $51.20, target $79.07; ~$330 (5.8262 shares): +$130.68 target / -$31.68 stop; $100 (1.7655 shares): +$39.60 (+39.6%) / -$9.60 (-9.6%). |
 | 3. Watchlist & owned holdings | Watch PANW (score 80); needs BUY signal and overextension to clear. [OWNED] HOLD winners: AAL, CELH, SCHD; ROTATE / REVIEW: RUN, NKE; SELL: none. |
 
@@ -23,13 +23,13 @@ Illustrative scenarios only, not orders or guaranteed returns; stops can slip or
 | Ticker — Company | Price | AI Score | Decision | Entry | Stop-Loss | 3–6 Month Target | $100 Target Profit | $100 Stop Loss | Setup Rationale |
 | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | CRWD — CrowdStrike Holdings, Inc. | $241.10 | 90 | TOP BUY | $241.10 | $208.64 | $337.54 | +$40.00 (+40.0%) | -$13.46 (-13.5%) | price is above its 50-day average; revenue growth is +28.3%; earnings growth unavailable; trailing P/E is 2009.2. |
-| FTNT — Fortinet, Inc. | $179.48 | 90 | TOP BUY | $179.48 | $157.57 | $251.27 | +$40.00 (+40.0%) | -$12.21 (-12.2%) | price is above its 50-day average; revenue growth is +20.5%; earnings growth is +38.7%; trailing P/E is 58.7. |
+| FTNT — Fortinet, Inc. | $179.48 | 90 | TOP BUY | $179.48 | $157.56 | $251.27 | +$40.00 (+40.0%) | -$12.21 (-12.2%) | price is above its 50-day average; revenue growth is +20.5%; earnings growth is +38.7%; trailing P/E is 58.7. |
 | OKTA — Okta, Inc. | $212.77 | 86 | TOP BUY | $212.77 | $178.05 | $297.88 | +$40.00 (+40.0%) | -$16.32 (-16.3%) | price is above its 50-day average; revenue growth is +12.4%; earnings growth is +179.2%; trailing P/E is 115.6. |
 | CHKP — Check Point Software Technologies Ltd. | $166.93 | 80 | BUY | $166.93 | $153.63 | $230.31 | +$37.97 (+38.0%) | -$7.97 (-8.0%) | price is above its 50-day average; revenue growth is -1.1%; earnings growth is -44.4%; trailing P/E is 19.7. |
 | PANW — Palo Alto Networks, Inc. | $465.99 | 80 | WATCH | $465.99 | $410.53 | $652.39 | +$40.00 (+40.0%) | -$11.90 (-11.9%) | price is above its 50-day average; revenue growth is +39.2%; earnings growth is +21.3%; trailing P/E is 817.5; More than 18% above 50-day SMA; overextension penalty applied.. |
 | ZS — Zscaler, Inc. | $268.91 | 71 | BUY | $268.91 | $232.56 | $376.47 | +$40.00 (+40.0%) | -$13.52 (-13.5%) | price is above its 50-day average; revenue growth is +20.5%; earnings growth unavailable; a positive trailing P/E is unavailable. |
 | NET — Cloudflare, Inc. | $366.05 | 64 | WATCH | $366.05 | $309.41 | $512.47 | +$40.00 (+40.0%) | -$15.48 (-15.5%) | price is above its 50-day average; revenue growth is +39.2%; earnings growth unavailable; a positive trailing P/E is unavailable. |
-| S — SentinelOne, Inc. | $32.06 | 64 | WATCH | $32.06 | $28.30 | $44.88 | +$40.00 (+40.0%) | -$11.74 (-11.7%) | price is holding above its 50-day average (+12); price is above the 200-day average or the 50-day average exceeds it (+10); 1-month and 3-month returns are +51.6% and +42.4% (+10); latest volume is 0.68x the previous 20-day average (+0); RSI 73.9 is outside the healthy range (+0); revenue growth is +21.5% (+18); quarterly net-income growth -22.6% versus +30.9% in the preceding quarter (+0); free cash flow is positive; gross margin 72.3% (+7); ATR is 5.9% of price (+7). |
+| S — SentinelOne, Inc. | $32.06 | 64 | WATCH | $32.06 | $28.29 | $44.88 | +$40.00 (+40.0%) | -$11.76 (-11.8%) | price is holding above its 50-day average (+12); price is above the 200-day average or the 50-day average exceeds it (+10); 1-month and 3-month returns are +51.6% and +42.4% (+10); latest volume is 0.72x the previous 20-day average (+0); RSI 73.9 is outside the healthy range (+0); revenue growth is +21.5% (+18); quarterly net-income growth -22.6% versus +30.9% in the preceding quarter (+0); free cash flow is positive; gross margin 72.3% (+7); ATR is 5.9% of price (+7). |
 
 ### Which Ones to Invest In
 
@@ -41,8 +41,8 @@ Illustrative scenarios only, not orders or guaranteed returns; stops can slip or
 
 | Ticker — Company / Fund | Sector / Category | Score | Decision | Risk | Entry | Stop | 3–6 Month Target | Shares / $100 | Target profit / $100 | Stop loss / $100 |
 | --- | --- | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **[OWNED] CELH — Celsius Holdings, Inc.** | Consumer Defensive | 73 | BUY | Aggressive | $34.58 | $30.30 | $48.41 | 2.8918 | +$40.00 (+40.0%) | -$12.36 (-12.4%) |
-| **S — SentinelOne, Inc.** | Technology | 64 | WATCH | Aggressive | $32.06 | $28.30 | $44.88 | 3.1192 | +$40.00 (+40.0%) | -$11.74 (-11.7%) |
+| **[OWNED] CELH — Celsius Holdings, Inc.** | Consumer Defensive | 73 | BUY | Aggressive | $34.58 | $30.30 | $48.41 | 2.8918 | +$40.00 (+40.0%) | -$12.37 (-12.4%) |
+| **S — SentinelOne, Inc.** | Technology | 64 | WATCH | Aggressive | $32.06 | $28.29 | $44.88 | 3.1192 | +$40.00 (+40.0%) | -$11.76 (-11.8%) |
 | **U — Unity Software Inc.** | Technology | 64 | WATCH | Aggressive | $47.37 | $41.76 | $66.32 | 2.1110 | +$40.00 (+40.0%) | -$11.85 (-11.8%) |
 | **IONQ — IonQ, Inc.** | Technology | 52 | WATCH | Aggressive | $33.05 | $27.15 | $46.27 | 3.0257 | +$40.00 (+40.0%) | -$17.87 (-17.9%) |
 | **[OWNED] RUN — Sunrun Inc.** | Technology | 52 | WATCH | Aggressive | $7.71 | $6.90 | $10.79 | 12.9702 | +$40.00 (+40.0%) | -$10.48 (-10.5%) |
@@ -50,22 +50,23 @@ Illustrative scenarios only, not orders or guaranteed returns; stops can slip or
 | **SOFI — SoFi Technologies, Inc.** | Financial Services | 49 | AVOID | High | $12.61 | $11.50 | $16.87 | 7.9302 | +$33.78 (+33.8%) | -$8.78 (-8.8%) |
 | **NU — Nu Holdings Ltd.** | Financial Services | 47 | AVOID | High | $12.64 | $11.74 | $16.70 | 7.9114 | +$32.13 (+32.1%) | -$7.13 (-7.1%) |
 | **PATH — UiPath, Inc.** | Technology | 46 | AVOID | Aggressive | $8.99 | $7.93 | $12.30 | 11.1235 | +$36.78 (+36.8%) | -$11.78 (-11.8%) |
-| **PAAS — Pan American Silver Corp.** | Basic Materials | 43 | AVOID | High | $33.78 | $31.31 | $44.70 | 2.9603 | +$32.31 (+32.3%) | -$7.31 (-7.3%) |
+| **PAAS — Pan American Silver Corp.** | Basic Materials | 43 | AVOID | High | $33.78 | $31.31 | $44.70 | 2.9603 | +$32.32 (+32.3%) | -$7.32 (-7.3%) |
 | **AG — First Majestic Silver Corp.** | Basic Materials | 42 | AVOID | Aggressive | $11.13 | $9.85 | $15.19 | 8.9847 | +$36.49 (+36.5%) | -$11.49 (-11.5%) |
 | **HIMS — Hims & Hers Health, Inc.** | Healthcare | 42 | AVOID | Aggressive | $12.99 | $11.53 | $17.70 | 7.6982 | +$36.26 (+36.3%) | -$11.26 (-11.3%) |
 | **PINS — Pinterest, Inc.** | Communication Services | 41 | AVOID | Aggressive | $19.83 | $17.60 | $27.02 | 5.0429 | +$36.24 (+36.2%) | -$11.24 (-11.2%) |
 | **RIVN — Rivian Automotive, Inc.** | Consumer Cyclical | 40 | AVOID | Aggressive | $11.82 | $10.59 | $16.00 | 8.4602 | +$35.40 (+35.4%) | -$10.40 (-10.4%) |
+| **[OWNED] GAP — The Gap, Inc.** | Consumer Cyclical | 37 | AVOID | High | $19.76 | $18.16 | $26.30 | 5.0607 | +$33.10 (+33.1%) | -$8.10 (-8.1%) |
 | **[OWNED] AAL — American Airlines Group Inc.** | Industrials | 33 | AVOID | High | $12.01 | $10.96 | $16.06 | 8.3264 | +$33.73 (+33.7%) | -$8.73 (-8.7%) |
 | **DKNG — DraftKings Inc.** | Consumer Cyclical | 33 | AVOID | High | $16.98 | $15.35 | $22.85 | 5.8893 | +$34.57 (+34.6%) | -$9.57 (-9.6%) |
 | **VALE — Vale S.A.** | Basic Materials | 31 | AVOID | High | $9.70 | $9.16 | $12.66 | 10.3093 | +$30.52 (+30.5%) | -$5.52 (-5.5%) |
 | **CLSK — CleanSpark, Inc.** | Financial Services | 29 | AVOID | Aggressive | $5.07 | $3.97 | $7.10 | 19.7044 | +$40.00 (+40.0%) | -$21.84 (-21.8%) |
-| **[OWNED] NKE — NIKE, Inc.** | Consumer Cyclical | 29 | AVOID | High | $34.01 | $31.94 | $44.58 | 2.9403 | +$31.07 (+31.1%) | -$6.07 (-6.1%) |
+| **[OWNED] NKE — NIKE, Inc.** | Consumer Cyclical | 29 | AVOID | High | $34.01 | $31.94 | $44.58 | 2.9403 | +$31.08 (+31.1%) | -$6.08 (-6.1%) |
 | **F — Ford Motor Company** | Consumer Cyclical | 24 | AVOID | High | $11.61 | $10.80 | $15.33 | 8.6133 | +$32.00 (+32.0%) | -$7.00 (-7.0%) |
 
 ### Detailed Stock Insights & Outlook — Why It Scored This Way
 
 - **[OWNED] CELH — Celsius Holdings, Inc.:** Celsius Holdings, Inc. Price is holding above its 50-day average (+12); revenue growth is +16.8% (+12). The illustrative target is $48.41; the stop is $30.30 and risk is Aggressive.
-- **S — SentinelOne, Inc.:** SentinelOne, Inc. Price is holding above its 50-day average (+12); revenue growth is +21.5% (+18). The illustrative target is $44.88; the stop is $28.30 and risk is Aggressive.
+- **S — SentinelOne, Inc.:** SentinelOne, Inc. Price is holding above its 50-day average (+12); revenue growth is +21.5% (+18). The illustrative target is $44.88; the stop is $28.29 and risk is Aggressive.
 - **U — Unity Software Inc.:** Unity Software Inc. Price is holding above its 50-day average (+12); revenue growth is +32.2% (+18). The illustrative target is $66.32; the stop is $41.76 and risk is Aggressive.
 - **IONQ — IonQ, Inc.:** IonQ, Inc. Price is holding above its 50-day average (+12); revenue growth is +336.0% (+18). The illustrative target is $46.27; the stop is $27.15 and risk is Aggressive.
 - **[OWNED] RUN — Sunrun Inc.:** Sunrun Inc. Price is holding above its 50-day average (+12); revenue growth is +51.7% (+18). The illustrative target is $10.79; the stop is $6.90 and risk is Aggressive.
@@ -78,6 +79,7 @@ Illustrative scenarios only, not orders or guaranteed returns; stops can slip or
 - **HIMS — Hims & Hers Health, Inc.:** Hims & Hers Health, Inc. Price is below its 50-day average (+0); revenue growth is +48.6% (+18). The illustrative target is $17.70; the stop is $11.53 and risk is Aggressive.
 - **PINS — Pinterest, Inc.:** Pinterest, Inc. Price is below its 50-day average (+0); revenue growth is +11.9% (+12). The illustrative target is $27.02; the stop is $17.60 and risk is Aggressive.
 - **RIVN — Rivian Automotive, Inc.:** Rivian Automotive, Inc., together with its subsidiaries, develops, manufactures, and sells category-defining electric vehicles. Price is below its 50-day average (+0); revenue growth is +38.3% (+18). The illustrative target is $16.00; the stop is $10.59 and risk is Aggressive.
+- **[OWNED] GAP — The Gap, Inc.:** The Gap, Inc. Price is below its 50-day average (+0); revenue growth is +1.8% (+6). The illustrative target is $26.30; the stop is $18.16 and risk is High.
 - **[OWNED] AAL — American Airlines Group Inc.:** American Airlines Group Inc., through its subsidiaries, operates as a network air carrier in the United States, Latin America, Atlantic, and Pacific. Price is below its 50-day average (+0); revenue growth is +19.3% (+12). The illustrative target is $16.06; the stop is $10.96 and risk is High.
 - **DKNG — DraftKings Inc.:** DraftKings Inc. Price is below its 50-day average (+0); revenue growth is +16.2% (+12). The illustrative target is $22.85; the stop is $15.35 and risk is High.
 - **VALE — Vale S.A.:** Vale S.A., together with its subsidiaries, produces iron ore and nickel in Brazil, Asia, the Middle East, North Africa, Europe, the Americas, and Oceania. Price is below its 50-day average (+0); revenue growth is -3.9% (+0). The illustrative target is $12.66; the stop is $9.16 and risk is High.
@@ -90,13 +92,13 @@ Illustrative scenarios only, not orders or guaranteed returns; stops can slip or
 | Ticker — Company / Fund | Sector / Category | Score | Decision | Risk | Entry | Stop | 3–6 Month Target | Shares / $100 | Target profit / $100 | Stop loss / $100 |
 | --- | --- | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | **BUG — Global X Cybersecurity ETF** | Technology | 90 | TOP BUY | High | $56.64 | $51.20 | $79.07 | 1.7655 | +$39.60 (+39.6%) | -$9.60 (-9.6%) |
-| **IHAK — iShares Cybersecurity and Tech ETF** | Technology | 85 | TOP BUY | High | $78.22 | $72.28 | $107.63 | 1.2784 | +$37.60 (+37.6%) | -$7.60 (-7.6%) |
+| **IHAK — iShares Cybersecurity and Tech ETF** | Technology | 85 | TOP BUY | High | $78.22 | $72.27 | $107.64 | 1.2784 | +$37.61 (+37.6%) | -$7.61 (-7.6%) |
 | **PSWD — Xtrackers Cybersecurity Select Equity ETF** | Technology | 85 | TOP BUY | High | $53.91 | $50.42 | $73.58 | 1.8548 | +$36.48 (+36.5%) | -$6.48 (-6.5%) |
 | **WCBR — WisdomTree Cybersecurity Fund** | Technology | 85 | TOP BUY | High | $53.83 | $48.58 | $75.23 | 1.8577 | +$39.76 (+39.8%) | -$9.76 (-9.8%) |
 | **CIBR — First Trust NASDAQ Cybersecurity ETF** | Technology | 80 | BUY | High | $111.60 | $102.75 | $153.93 | 0.8961 | +$37.93 (+37.9%) | -$7.93 (-7.9%) |
 | **[OWNED] SCHD — Schwab U.S. Dividend Equity ETF** | Large Value | 78 | BUY | Moderate | $33.69 | $32.75 | $43.05 | 2.9682 | +$27.79 (+27.8%) | -$2.79 (-2.8%) |
 | **XLF — State Street Financial Select Sector SPDR ETF** | Financial | 78 | BUY | Moderate | $54.25 | $52.50 | $69.56 | 1.8433 | +$28.22 (+28.2%) | -$3.22 (-3.2%) |
-| **VOO — Vanguard S&P 500 ETF** | Large Blend | 76 | BUY | Moderate | $660.95 | $639.40 | $847.74 | 0.1513 | +$28.26 (+28.3%) | -$3.26 (-3.3%) |
+| **VOO — Vanguard S&P 500 ETF** | Large Blend | 76 | BUY | Moderate | $660.95 | $639.39 | $847.74 | 0.1513 | +$28.26 (+28.3%) | -$3.26 (-3.3%) |
 | **HACK — Amplify Cybersecurity ETF** | Technology | 75 | BUY | High | $142.35 | $130.69 | $196.71 | 0.7025 | +$38.19 (+38.2%) | -$8.19 (-8.2%) |
 | **VGT — Vanguard Information Technology Index Fund ETF Shares** | Technology | 55 | WATCH | High | $107.09 | $101.07 | $139.88 | 0.9338 | +$30.62 (+30.6%) | -$5.62 (-5.6%) |
 | **QQQ — Invesco QQQ Trust** | Large Growth | 45 | AVOID | High | $667.39 | $636.83 | $864.80 | 0.1498 | +$29.57 (+29.6%) | -$4.58 (-4.6%) |
@@ -104,7 +106,7 @@ Illustrative scenarios only, not orders or guaranteed returns; stops can slip or
 | **XLK — State Street Technology Select Sector SPDR ETF** | Technology | 45 | AVOID | High | $165.48 | $155.55 | $216.78 | 0.6043 | +$31.00 (+31.0%) | -$6.00 (-6.0%) |
 | **ARKK — ARK Innovation ETF** | Mid-Cap Growth | 40 | AVOID | High | $74.97 | $70.10 | $98.58 | 1.3339 | +$31.50 (+31.5%) | -$6.50 (-6.5%) |
 | **IWM — iShares Russell 2000 ETF** | Small Blend | 40 | AVOID | Moderate | $264.92 | $255.93 | $340.14 | 0.3775 | +$28.40 (+28.4%) | -$3.39 (-3.4%) |
-| **GLD — SPDR Gold Shares** | Commodities Focused | 35 | AVOID | High | $339.19 | $325.29 | $437.89 | 0.2948 | +$29.10 (+29.1%) | -$4.10 (-4.1%) |
+| **GLD — SPDR Gold Shares** | Commodities Focused | 35 | AVOID | High | $339.19 | $325.28 | $437.90 | 0.2948 | +$29.10 (+29.1%) | -$4.10 (-4.1%) |
 | **ICLN — iShares Global Clean Energy ETF** | Unknown | 35 | AVOID | High | $14.92 | $14.26 | $19.31 | 6.7024 | +$29.41 (+29.4%) | -$4.41 (-4.4%) |
 | **SLV — iShares Silver Trust** | Commodities Focused | 30 | AVOID | High | $39.29 | $36.33 | $52.07 | 2.5452 | +$32.53 (+32.5%) | -$7.53 (-7.5%) |
 | **SMH — VanEck Semiconductor ETF** | Technology | 30 | AVOID | High | $468.28 | $425.74 | $627.89 | 0.2135 | +$34.08 (+34.1%) | -$9.08 (-9.1%) |
@@ -112,13 +114,13 @@ Illustrative scenarios only, not orders or guaranteed returns; stops can slip or
 ### Detailed Stock Insights & Outlook — Why It Scored This Way
 
 - **BUG — Global X Cybersecurity ETF:** The fund invests at least 80% of its total assets in the securities of the underlying index and in American Depositary Receipts ("ADRs") and Global Depositary Receipts ("GDRs") based on the securities in the underlying index. Price is above its 50-day average; 3-month return versus SPY is +33.3 percentage points. The illustrative target is $79.07; the stop is $51.20 and risk is High.
-- **IHAK — iShares Cybersecurity and Tech ETF:** The fund seeks to track the investment results of the underlying index, which measures the performance of equity securities issued by companies involved in cyber security and technology, including cyber security hardware, software, products, and services (as determined by ICE Data Indices, LLC (the “Index Provider” or “IDI”)). Price is above its 50-day average; 3-month return versus SPY is +31.4 percentage points. The illustrative target is $107.63; the stop is $72.28 and risk is High.
+- **IHAK — iShares Cybersecurity and Tech ETF:** The fund seeks to track the investment results of the underlying index, which measures the performance of equity securities issued by companies involved in cyber security and technology, including cyber security hardware, software, products, and services (as determined by ICE Data Indices, LLC (the “Index Provider” or “IDI”)). Price is above its 50-day average; 3-month return versus SPY is +31.4 percentage points. The illustrative target is $107.64; the stop is $72.27 and risk is High.
 - **PSWD — Xtrackers Cybersecurity Select Equity ETF:** The underlying index which is comprised of companies that have business operations in the field of cybersecurity. Price is above its 50-day average; 3-month return versus SPY is +21.5 percentage points. The illustrative target is $73.58; the stop is $50.42 and risk is High.
 - **WCBR — WisdomTree Cybersecurity Fund:** The index is designed to provide exposure to equity securities of exchange-listed companies globally, which are primarily involved in cybersecurity and security-oriented technology that generate a meaningful part of their revenue from cybersecurity activities and are experiencing revenue growth. Price is above its 50-day average; 3-month return versus SPY is +29.5 percentage points. The illustrative target is $75.23; the stop is $48.58 and risk is High.
 - **CIBR — First Trust NASDAQ Cybersecurity ETF:** The fund will normally invest at least 90% of its net assets (including investment borrowings) in the common stocks and depositary receipts that comprise the index. Price is above its 50-day average; 3-month return versus SPY is +17.4 percentage points. The illustrative target is $153.93; the stop is $102.75 and risk is High.
 - **[OWNED] SCHD — Schwab U.S. Dividend Equity ETF:** To pursue its goal, the fund generally invests in stocks that are included in the index. Price is below its 50-day average; 3-month return versus SPY is +7.2 percentage points. The illustrative target is $43.05; the stop is $32.75 and risk is Moderate.
 - **XLF — State Street Financial Select Sector SPDR ETF:** The fund generally invests substantially all, but at least 95%, of its total assets in the securities comprising the index. Price is below its 50-day average; 3-month return versus SPY is +3.0 percentage points. The illustrative target is $69.56; the stop is $52.50 and risk is Moderate.
-- **VOO — Vanguard S&P 500 ETF:** The fund manager employs an indexing investment approach designed to track the performance of the Standard & Poor's 500 Index, a widely recognized benchmark of U.S. Price is below its 50-day average; 3-month return versus SPY is +0.0 percentage points. The illustrative target is $847.74; the stop is $639.40 and risk is Moderate.
+- **VOO — Vanguard S&P 500 ETF:** The fund manager employs an indexing investment approach designed to track the performance of the Standard & Poor's 500 Index, a widely recognized benchmark of U.S. Price is below its 50-day average; 3-month return versus SPY is +0.0 percentage points. The illustrative target is $847.74; the stop is $639.39 and risk is Moderate.
 - **HACK — Amplify Cybersecurity ETF:** Under normal circumstances, the fund will invest at least 80% of its net assets in the securities of companies that comprise the index. Price is above its 50-day average; 3-month return versus SPY is +25.5 percentage points. The illustrative target is $196.71; the stop is $130.69 and risk is High.
 - **VGT — Vanguard Information Technology Index Fund ETF Shares:** The fund employs an indexing investment approach designed to track the performance of the index, an index made up of stocks of large, mid-size, and small U.S. Price is below its 50-day average; 3-month return versus SPY is -6.7 percentage points. The illustrative target is $139.88; the stop is $101.07 and risk is High.
 - **QQQ — Invesco QQQ Trust:** To maintain the correspondence between the composition and weights of the securities in the trust (the "securities") and the stocks in the NASDAQ-100 Index®, the adviser adjusts the securities from time to time to conform to periodic changes in the identity and/or relative weights of index securities. Price is below its 50-day average; 3-month return versus SPY is -1.8 percentage points. The illustrative target is $864.80; the stop is $636.83 and risk is High.
@@ -126,7 +128,7 @@ Illustrative scenarios only, not orders or guaranteed returns; stops can slip or
 - **XLK — State Street Technology Select Sector SPDR ETF:** In seeking to track the performance of the index, the fund employs a replication strategy, which means that the fund typically invests in substantially all of the securities represented in the index in approximately the same proportions as the index. Price is below its 50-day average; 3-month return versus SPY is -7.0 percentage points. The illustrative target is $216.78; the stop is $155.55 and risk is High.
 - **ARKK — ARK Innovation ETF:** The fund is an actively-managed exchange-traded fund ("ETF") that will invest under normal circumstances primarily (at least 65% of its assets) in domestic and foreign equity securities of companies that are relevant to the fund's investment theme of disruptive innovation. Price is below its 50-day average; 3-month return versus SPY is -9.4 percentage points. The illustrative target is $98.58; the stop is $70.10 and risk is High.
 - **IWM — iShares Russell 2000 ETF:** The underlying index is a float-adjusted capitalization-weighted index of equity securities issued by the approximately 1,933 smallest issuers in the Russell 3000 Index. Price is below its 50-day average; 3-month return versus SPY is -0.8 percentage points. The illustrative target is $340.14; the stop is $255.93 and risk is Moderate.
-- **GLD — SPDR Gold Shares:** The Trust holds gold bars and from time to time, issues Baskets in exchange for deposits of gold and distributes gold in connection with redemptions of Baskets. Price is below its 50-day average; 3-month return versus SPY is -9.9 percentage points. The illustrative target is $437.89; the stop is $325.29 and risk is High.
+- **GLD — SPDR Gold Shares:** The Trust holds gold bars and from time to time, issues Baskets in exchange for deposits of gold and distributes gold in connection with redemptions of Baskets. Price is below its 50-day average; 3-month return versus SPY is -9.9 percentage points. The illustrative target is $437.90; the stop is $325.28 and risk is High.
 - **ICLN — iShares Global Clean Energy ETF:** The fund seeks to track the investment results of the index designed to track the performance of approximately 100 clean energy-related companies. Price is below its 50-day average; 3-month return versus SPY is -9.1 percentage points. The illustrative target is $19.31; the stop is $14.26 and risk is High.
 - **SLV — iShares Silver Trust:** The Trust seeks to reflect such performance before payment of the Trust's expenses and liabilities. Price is below its 50-day average; 3-month return versus SPY is -28.9 percentage points. The illustrative target is $52.07; the stop is $36.33 and risk is High.
 - **SMH — VanEck Semiconductor ETF:** The fund normally invests at least 80% of its total assets in securities that comprise the fund's benchmark index. Price is below its 50-day average; 3-month return versus SPY is -12.7 percentage points. The illustrative target is $627.89; the stop is $425.74 and risk is High.
@@ -136,7 +138,7 @@ Illustrative scenarios only, not orders or guaranteed returns; stops can slip or
 | Ticker — Company / Fund | Sector / Category | Score | Decision | Risk | Entry | Stop | 3–6 Month Target | Shares / $100 | Target profit / $100 | Stop loss / $100 |
 | --- | --- | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | **[OWNED] ANF — Abercrombie & Fitch Co.** | Consumer Cyclical | 94 | TOP BUY | High | $182.29 | $166.25 | $253.02 | 0.5486 | +$38.80 (+38.8%) | -$8.80 (-8.8%) |
-| **FTNT — Fortinet, Inc.** | Technology | 90 | TOP BUY | Aggressive | $179.48 | $157.57 | $251.27 | 0.5572 | +$40.00 (+40.0%) | -$12.21 (-12.2%) |
+| **FTNT — Fortinet, Inc.** | Technology | 90 | TOP BUY | Aggressive | $179.48 | $157.56 | $251.27 | 0.5572 | +$40.00 (+40.0%) | -$12.21 (-12.2%) |
 | **PLTR — Palantir Technologies Inc.** | Technology | 88 | TOP BUY | High | $194.80 | $178.63 | $269.41 | 0.5133 | +$38.30 (+38.3%) | -$8.30 (-8.3%) |
 | **WPM — Wheaton Precious Metals Corp.** | Basic Materials | 87 | TOP BUY | High | $134.63 | $125.14 | $184.51 | 0.7428 | +$37.05 (+37.1%) | -$7.05 (-7.1%) |
 | **SHOP — Shopify Inc.** | Technology | 86 | TOP BUY | Aggressive | $166.63 | $149.45 | $233.28 | 0.6001 | +$40.00 (+40.0%) | -$10.31 (-10.3%) |
@@ -157,7 +159,7 @@ Illustrative scenarios only, not orders or guaranteed returns; stops can slip or
 ### Detailed Stock Insights & Outlook — Why It Scored This Way
 
 - **[OWNED] ANF — Abercrombie & Fitch Co.:** Abercrombie & Fitch Co., through its subsidiaries, operates as an omnichannel retailer in the Americas, Europe, the Middle East, Africa, and the Asia-Pacific. Price is above its 50-day average; revenue growth is +11.2%. The illustrative target is $253.02; the stop is $166.25 and risk is High.
-- **FTNT — Fortinet, Inc.:** Fortinet, Inc. Price is above its 50-day average; revenue growth is +20.5%. The illustrative target is $251.27; the stop is $157.57 and risk is Aggressive.
+- **FTNT — Fortinet, Inc.:** Fortinet, Inc. Price is above its 50-day average; revenue growth is +20.5%. The illustrative target is $251.27; the stop is $157.56 and risk is Aggressive.
 - **PLTR — Palantir Technologies Inc.:** Palantir Technologies Inc. Price is above its 50-day average; revenue growth is +95.9%. The illustrative target is $269.41; the stop is $178.63 and risk is High.
 - **WPM — Wheaton Precious Metals Corp.:** Wheaton Precious Metals Corp. Price is above its 50-day average; revenue growth is +62.0%. The illustrative target is $184.51; the stop is $125.14 and risk is High.
 - **SHOP — Shopify Inc.:** Shopify Inc., a commerce technology company, provides tools to start, scale, market, and run a business of various sizes in Canada, the United States, Europe, the Middle East, Africa, the Asia Pacific, and Latin America. Price is above its 50-day average; revenue growth is +31.6%. The illustrative target is $233.28; the stop is $149.45 and risk is Aggressive.
@@ -192,12 +194,12 @@ Illustrative scenarios only, not orders or guaranteed returns; stops can slip or
 | **ZS — Zscaler, Inc.** | Technology | 71 | BUY | Aggressive | $268.91 | $232.56 | $376.47 | 0.3719 | +$40.00 (+40.0%) | -$13.52 (-13.5%) |
 | **GOOGL — Alphabet Inc.** | Communication Services | 70 | BUY | High | $279.92 | $260.93 | $368.89 | 0.3572 | +$31.78 (+31.8%) | -$6.78 (-6.8%) |
 | **AAPL — Apple Inc.** | Technology | 66 | WATCH | Moderate | $328.73 | $315.92 | $423.72 | 0.3042 | +$28.90 (+28.9%) | -$3.90 (-3.9%) |
-| **LLY — Eli Lilly and Company** | Healthcare | 66 | WATCH | High | $1,325.00 | $1,257.42 | $1,723.83 | 0.0755 | +$30.11 (+30.1%) | -$5.10 (-5.1%) |
+| **LLY — Eli Lilly and Company** | Healthcare | 66 | WATCH | High | $1,325.00 | $1,257.41 | $1,723.84 | 0.0755 | +$30.11 (+30.1%) | -$5.10 (-5.1%) |
 | **ETN — Eaton Corporation plc** | Industrials | 65 | WATCH | High | $331.68 | $305.80 | $440.48 | 0.3015 | +$32.80 (+32.8%) | -$7.80 (-7.8%) |
 | **NET — Cloudflare, Inc.** | Technology | 64 | WATCH | Aggressive | $366.05 | $309.41 | $512.47 | 0.2732 | +$40.00 (+40.0%) | -$15.48 (-15.5%) |
 | **UNH — UnitedHealth Group Incorporated** | Healthcare | 60 | WATCH | High | $349.16 | $330.14 | $455.47 | 0.2864 | +$30.45 (+30.4%) | -$5.45 (-5.4%) |
 | **MSFT — Microsoft Corporation** | Technology | 57 | WATCH | High | $439.20 | $409.51 | $578.69 | 0.2277 | +$31.76 (+31.8%) | -$6.76 (-6.8%) |
-| **TSLA — Tesla, Inc.** | Consumer Cyclical | 51 | WATCH | High | $376.03 | $340.21 | $505.86 | 0.2659 | +$34.52 (+34.5%) | -$9.53 (-9.5%) |
+| **TSLA — Tesla, Inc.** | Consumer Cyclical | 51 | WATCH | High | $376.03 | $340.20 | $505.86 | 0.2659 | +$34.52 (+34.5%) | -$9.53 (-9.5%) |
 
 ### Detailed Stock Insights & Outlook — Why It Scored This Way
 
@@ -214,12 +216,12 @@ Illustrative scenarios only, not orders or guaranteed returns; stops can slip or
 - **ZS — Zscaler, Inc.:** Zscaler, Inc. Price is above its 50-day average; revenue growth is +20.5%. The illustrative target is $376.47; the stop is $232.56 and risk is Aggressive.
 - **GOOGL — Alphabet Inc.:** Alphabet Inc. Price is below its 50-day average, weakening its trend score; revenue growth is +24.7%. The illustrative target is $368.89; the stop is $260.93 and risk is High.
 - **AAPL — Apple Inc.:** Apple Inc. Price is below its 50-day average, weakening its trend score; revenue growth is +11.7%. The illustrative target is $423.72; the stop is $315.92 and risk is Moderate.
-- **LLY — Eli Lilly and Company:** Eli Lilly and Company discovers, develops, manufactures, and markets human pharmaceutical products in the United States, Europe, China, Japan, and internationally. Price is below its 50-day average, weakening its trend score; revenue growth is +38.6%. The illustrative target is $1,723.83; the stop is $1,257.42 and risk is High.
+- **LLY — Eli Lilly and Company:** Eli Lilly and Company discovers, develops, manufactures, and markets human pharmaceutical products in the United States, Europe, China, Japan, and internationally. Price is below its 50-day average, weakening its trend score; revenue growth is +38.6%. The illustrative target is $1,723.84; the stop is $1,257.41 and risk is High.
 - **ETN — Eaton Corporation plc:** Eaton Corporation plc operates as a power management company in the United States, Canada, Latin America, Europe, and the Asia Pacific. Price is below its 50-day average, weakening its trend score; revenue growth is +28.0%. The illustrative target is $440.48; the stop is $305.80 and risk is High.
 - **NET — Cloudflare, Inc.:** Cloudflare, Inc. Price is above its 50-day average; revenue growth is +39.2%. The illustrative target is $512.47; the stop is $309.41 and risk is Aggressive.
 - **UNH — UnitedHealth Group Incorporated:** UnitedHealth Group Incorporated operates as a health care company in the United States and internationally. Price is below its 50-day average, weakening its trend score; revenue growth is -0.4%. The illustrative target is $455.47; the stop is $330.14 and risk is High.
 - **MSFT — Microsoft Corporation:** Microsoft Corporation, a technology company, develops and supports a portfolio of technology solutions for individuals and businesses worldwide. Price is below its 50-day average, weakening its trend score; revenue growth is +18.8%. The illustrative target is $578.69; the stop is $409.51 and risk is High.
-- **TSLA — Tesla, Inc.:** Tesla, Inc. Price is below its 50-day average, weakening its trend score; revenue growth is -0.2%. The illustrative target is $505.86; the stop is $340.21 and risk is High.
+- **TSLA — Tesla, Inc.:** Tesla, Inc. Price is below its 50-day average, weakening its trend score; revenue growth is -0.2%. The illustrative target is $505.86; the stop is $340.20 and risk is High.
 
 ## Section 5: Tracked Performance (BUY Signal History & `portfolio.csv`)
 
@@ -269,7 +271,7 @@ Signals use the last available daily close, not intraday highs/lows or actual tr
 | ANF | HOLD (CORE WINNER) | 94 | +128.8% | Sell half of the position to lock in gains and let the rest ride. Latest price $182.29. Stop $165.48. | — |
 | RUN | ROTATE / REVIEW | 52 | -29.0% | Latest price $7.71. Stop $5.80. | ROTATE / REVIEW: META (Meta Platforms, Inc., score 97) is a higher-scoring BUY; target/stop upside/downside ratio 5.02:1. |
 | NKE | ROTATE / REVIEW | 29 | -57.2% | Latest price $34.01. Stop $30.00. | ROTATE / REVIEW: META (Meta Platforms, Inc., score 97) is a higher-scoring BUY; target/stop upside/downside ratio 5.02:1. |
-| GAP | HOLD | N/A | -8.7% | Latest price $19.76. Stop $18.00. | — |
+| GAP | HOLD | 37 | -8.7% | Latest price $19.76. Stop $18.00. | — |
 | AAL | HOLD | 33 | +4.1% | Latest price $12.01. Stop $10.50. | — |
 | GE | HOLD (CORE WINNER) | 89 | +345.9% | Sell half of the position to lock in gains and let the rest ride. Latest price $331.85. Stop $295.00. | — |
 | DAL | HOLD (CORE WINNER) | 70 | +226.6% | Sell half of the position to lock in gains and let the rest ride. Latest price $80.11. Stop $72.00. | — |
@@ -282,11 +284,10 @@ Signals use the last available daily close, not intraday highs/lows or actual tr
 | Ticker — Company | Sector | Score | Decision | Risk | Entry | Stop | Target | Shares / $100 | Target profit / $100 | Stop loss / $100 |
 | --- | --- | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | **ACHR — Archer Aviation Inc.** | Industrials | 20 | AVOID | Aggressive | $2.72 | $2.30 | $3.81 | 36.7647 | +$40.00 (+40.0%) | -$15.32 (-15.3%) |
-| **GRAB — Grab Holdings Limited** | Technology | 57 | AVOID | High | $2.69 | $2.51 | $3.54 | 37.1747 | +$31.54 (+31.5%) | -$6.54 (-6.5%) |
+| **GRAB — Grab Holdings Limited** | Technology | 57 | AVOID | High | $2.69 | $2.51 | $3.54 | 37.1747 | +$31.56 (+31.6%) | -$6.56 (-6.6%) |
 | **PLUG — Plug Power Inc.** | Industrials | 21 | AVOID | Aggressive | $1.07 | $0.90 | $1.50 | 93.4579 | +$40.00 (+40.0%) | -$16.02 (-16.0%) |
 | **MARA — MARA Holdings, Inc.** | Financial Services | 16 | AVOID | Aggressive | $4.70 | $3.56 | $6.58 | 21.2766 | +$40.00 (+40.0%) | -$24.32 (-24.3%) |
 | **BITF — BITF** | Unknown | N/A | AVOID | Unknown | N/A | N/A | N/A | N/A | N/A | N/A |
-| **[OWNED] GAP — The Gap, Inc.** | Consumer Cyclical | N/A | AVOID | Unknown | N/A | N/A | N/A | N/A | N/A | N/A |
 
 ## Scoring
 
