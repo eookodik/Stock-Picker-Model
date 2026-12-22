@@ -8,11 +8,12 @@ import json
 import math
 import os
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.error import URLError
 from urllib.request import Request, urlopen
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -25,6 +26,81 @@ PORTFOLIO_PATH = ROOT / "portfolio.csv"
 RESULTS_DIR = ROOT / "results"
 README_PATH = RESULTS_DIR / "README.md"
 CSV_PATH = RESULTS_DIR / "daily_scores.csv"
+US_EASTERN = ZoneInfo("America/New_York")
+
+
+def _observed_fixed_holiday(day: date) -> date:
+    if day.weekday() == 5:
+        return day - timedelta(days=1)
+    if day.weekday() == 6:
+        return day + timedelta(days=1)
+    return day
+
+
+def _nth_weekday(year: int, month: int, weekday: int, occurrence: int) -> date:
+    first = date(year, month, 1)
+    return first + timedelta(days=(weekday - first.weekday()) % 7 + 7 * (occurrence - 1))
+
+
+def _last_weekday(year: int, month: int, weekday: int) -> date:
+    last = date(year, month + 1, 1) - timedelta(days=1) if month < 12 else date(year, 12, 31)
+    return last - timedelta(days=(last.weekday() - weekday) % 7)
+
+
+def _easter_sunday(year: int) -> date:
+    a = year % 19
+    b, c = divmod(year, 100)
+    d, e = divmod(b, 4)
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = divmod(c, 4)
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    month = (h + l - 7 * m + 114) // 31
+    day = (h + l - 7 * m + 114) % 31 + 1
+    return date(year, month, day)
+
+
+def _us_market_holidays(year: int) -> set[date]:
+    holidays: set[date] = set()
+    for holiday_year in (year - 1, year, year + 1):
+        fixed_days = [
+            date(holiday_year, 1, 1),
+            date(holiday_year, 7, 4),
+            date(holiday_year, 12, 25),
+        ]
+        if holiday_year >= 2022:
+            fixed_days.append(date(holiday_year, 6, 19))
+        holidays.update(_observed_fixed_holiday(day) for day in fixed_days)
+        holidays.update({
+            _nth_weekday(holiday_year, 1, 0, 3),
+            _nth_weekday(holiday_year, 2, 0, 3),
+            _last_weekday(holiday_year, 5, 0),
+            _nth_weekday(holiday_year, 9, 0, 1),
+            _nth_weekday(holiday_year, 11, 3, 4),
+            _easter_sunday(holiday_year) - timedelta(days=2),
+        })
+    return {day for day in holidays if day.year == year}
+
+
+def market_session_status(now: datetime) -> str:
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("Market session checks require a timezone-aware datetime.")
+    market_now = now.astimezone(US_EASTERN)
+    day = market_now.date()
+    holidays = _us_market_holidays(day.year)
+    if day.weekday() >= 5 or day in holidays:
+        return "CLOSED"
+
+    early_closes = {_nth_weekday(day.year, 11, 3, 4) + timedelta(days=1)}
+    for holiday in (date(day.year, 7, 4), date(day.year, 12, 25)):
+        early_close = holiday - timedelta(days=1)
+        while early_close.weekday() >= 5 or early_close in holidays:
+            early_close -= timedelta(days=1)
+        early_closes.add(early_close)
+    close_time = time(13) if day in early_closes else time(16)
+    return "OPEN" if time(9, 30) <= market_now.time().replace(tzinfo=None) < close_time else "CLOSED"
 
 
 def load_price_data(tickers: list[str]) -> dict[str, pd.DataFrame]:
@@ -1212,12 +1288,14 @@ def render_readme(
     alerts: list[dict[str, Any]],
     signals: list[dict[str, str]],
     sectors: dict[str, Any] | None = None,
+    now: datetime | None = None,
 ) -> str:
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    now = now or datetime.now(timezone.utc)
     lines = [
         "# Daily Quant Stock Scan",
         "",
-        f"Generated: {now}",
+        f"Updated: {now.strftime('%Y-%m-%d %H:%M UTC')}",
+        f"Market session: {market_session_status(now)} (U.S. equities, America/New_York)",
         "",
         "> Rule-based screening for research, not personalized financial advice. Prices may be delayed; stops and targets are estimates, not guarantees. Verify data independently.",
         "",

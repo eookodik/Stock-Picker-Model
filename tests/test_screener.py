@@ -2,6 +2,7 @@ import csv
 import json
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -26,6 +27,32 @@ def alert_state():
 
 @patch.dict(screener.os.environ, {"NTFY_TOPIC": ""})
 class ScreenerTests(unittest.TestCase):
+    def test_readme_starts_with_update_time_and_market_session_status(self):
+        during_session = datetime(2026, 12, 22, 14, 45, tzinfo=timezone.utc)
+        report = screener.render_readme([], [], [], now=during_session)
+
+        self.assertTrue(report.startswith(
+            "# Daily Quant Stock Scan\n\n"
+            "Updated: 2026-12-22 14:45 UTC\n"
+            "Market session: OPEN (U.S. equities, America/New_York)\n"
+        ))
+        self.assertEqual(
+            screener.market_session_status(datetime(2026, 12, 25, 16, 0, tzinfo=timezone.utc)),
+            "CLOSED",
+        )
+        self.assertEqual(
+            screener.market_session_status(datetime(2026, 11, 27, 18, 30, tzinfo=timezone.utc)),
+            "CLOSED",
+        )
+        self.assertEqual(
+            screener.market_session_status(datetime(2026, 7, 2, 17, 30, tzinfo=timezone.utc)),
+            "CLOSED",
+        )
+        self.assertEqual(
+            screener.market_session_status(datetime(2026, 12, 24, 18, 30, tzinfo=timezone.utc)),
+            "CLOSED",
+        )
+
     def test_turnaround_thresholds_volume_rsi_and_missing_data(self):
         data = frame()
         data.iloc[-64:, data.columns.get_loc("Close")] = np.linspace(20, 30, 64)
